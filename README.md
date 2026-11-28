@@ -35,7 +35,7 @@ Or in settings, with `extraKnownMarketplaces` and `enabledPlugins`:
 | Rule skills | `rule-cloudflare`, `rule-frontend`, `rule-github-actions`, `rule-node`: file-specific rules with `paths` globs, so Claude loads them when it works on a matching file |
 | Conventions | `skills/conventions/SKILL.md`, added to every session's context by a `SessionStart` hook |
 | Agents | `architect`, `debugger`, `docs`, `refactorer`, `reviewer`, `security`, `tester`, `ux-reviewer` |
-| Hooks | `guard-main-branch` (asks before a commit or push on `main`/`master`), `nudge-speckit` and `nudge-echo-libs` (advisory; silent when `CI` is set), `post-edit-lint` (lints after edits, in the background; the project's own `node_modules/.bin/eslint` runs only for files inside the session's project, `CLAUDE_PROJECT_DIR`, by resolved path; symlinked files are skipped), `session-conventions` |
+| Hooks | `guard-main-branch` (asks before a commit or push on `main`/`master`), `nudge-speckit` and `nudge-echo-libs` (advisory; silent when `CI` is set), `post-edit-lint` (lints after edits, in the background; the project's own `node_modules/.bin/eslint` runs only for files inside the session's project, `CLAUDE_PROJECT_DIR`, by resolved path; symlinked files and files in nested repos are skipped), `session-conventions` |
 | MCP | `cloudflare`: Cloudflare's API server, read-only through its token |
 
 ## Layout

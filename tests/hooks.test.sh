@@ -119,6 +119,15 @@ git init -q "$T/evil" && git -C "$T/evil" config core.worktree "$T/lint"
 echo 'const e = 1' > "$T/evil/e.ts"
 hook post-edit-lint.sh "$(edit "$T/evil/e.ts")" CLAUDE_PROJECT_DIR="$T/lint"
 check "lint: a repo whose core.worktree is the project is skipped" "$RC:$(cat "$T/eslint-args" 2>/dev/null)" "0:"
+# A repo nested in the project, with its own eslint.config.js (JS ESLint would load).
+git init -q "$T/lint/vendor/sub" && echo 'export default []' > "$T/lint/vendor/sub/eslint.config.js"
+mkdir -p "$T/lint/vendor/sub/src" && echo 'const v = 1' > "$T/lint/vendor/sub/src/v.ts"
+hook post-edit-lint.sh "$(edit "$T/lint/vendor/sub/src/v.ts")" CLAUDE_PROJECT_DIR="$T/lint"
+check "lint: a file in a nested repo is skipped" "$RC:$(cat "$T/eslint-args" 2>/dev/null)" "0:"
+echo 'const w = 1' > "$T/lint/vendor/w.ts"
+hook post-edit-lint.sh "$(edit "$T/lint/vendor/w.ts")" CLAUDE_PROJECT_DIR="$T/lint"
+check "lint: a file in a plain subdirectory still lints" "$(cat "$T/eslint-args" 2>/dev/null)" "--no-error-on-unmatched-pattern --fix $T/lint/vendor/w.ts"
+rm -f "$T/eslint-args"
 check "lint: no planted eslint ran in any case" "$([ -e "$T/planted-ran" ] && echo ran)" ""
 
 # ---- session-conventions ----

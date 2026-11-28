@@ -22,6 +22,13 @@ if [[ -n "${CLAUDE_PROJECT_DIR:-}" && ! -L "$file" ]]; then
   file_dir=$(cd "$(dirname "$file")" 2>/dev/null && pwd -P) || file_dir=""
   file_real="$file_dir/$(basename "$file")"
   [[ -n "$session_root" && -n "$file_dir" && "$file_real" == "$session_root/"* ]] || session_root=""
+  # Skip files in a repo nested in the project (a submodule, a vendored or fixture clone):
+  # ESLint looks up eslint.config.* from the file's directory, and that config is JS.
+  d="$file_dir"
+  while [[ -n "$session_root" && "$d" != "$session_root" && "$d" == "$session_root/"* ]]; do
+    [[ -e "$d/.git" ]] && session_root=""
+    d=$(dirname "$d")
+  done
 fi
 
 ext="${file##*.}"

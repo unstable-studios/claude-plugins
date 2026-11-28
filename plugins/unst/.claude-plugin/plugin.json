@@ -1,0 +1,19 @@
+{
+  "name": "unst",
+  "version": "0.1.0",
+  "description": "Unstable Studios skills, agents, hooks, conventions and the Cloudflare MCP server",
+  "author": {
+    "name": "Unstable Studios",
+    "email": "mike@unstablestudios.com",
+    "url": "https://unstablestudios.com"
+  },
+  "homepage": "https://github.com/unstable-studios/claude-plugins",
+  "repository": "https://github.com/unstable-studios/claude-plugins",
+  "license": "MIT",
+  "keywords": [
+    "unstable-studios",
+    "skills",
+    "agents",
+    "hooks"
+  ]
+}

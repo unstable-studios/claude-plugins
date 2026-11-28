@@ -33,7 +33,7 @@ Design: mkhnsn/dotfiles#192 (decisions comment).
 - `bash tests/run.sh`: shell tests for `scripts/`, `hooks/hooks.json` and `.mcp.json`.
 - `claude plugin validate .` and `claude plugin validate ./plugins/unst`: static, no
   credentials.
-- `claude plugin eval plugins/unst --scaffold --ablation none`: model calls, so not in CI.
+- `claude plugin eval plugins/unst --scaffold --allow-tools Edit --ablation none`: model calls, so not in CI.
 - Test suites and evals run on a build host (echo-turbine), not the laptop; static checks
   (shellcheck, jq, validate) are fine locally.
 

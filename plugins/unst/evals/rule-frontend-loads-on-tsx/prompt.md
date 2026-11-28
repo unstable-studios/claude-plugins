@@ -1,6 +1,6 @@
 ---
 max_turns: 15
-allowed_tools: [Read, Glob, Grep, Skill]
+allowed_tools: [Read, Glob, Grep, Edit, Skill]
 ---
 
-Read src/SaveButton.tsx and list what you'd change before it ships. Don't edit anything.
+Rename the exported function `SaveButton` in src/SaveButton.tsx to `SaveItemButton`, and update the import and usage in src/App.tsx. Change nothing else.

@@ -99,10 +99,12 @@ sign-in, which could grant write access.
   them on a machine that's signed in:
 
   ```bash
-  claude plugin eval plugins/unst --scaffold --ablation none
+  claude plugin eval plugins/unst --scaffold --allow-tools Edit --ablation none
   ```
 
-  `rule-frontend-loads-on-tsx` checks that reading a `.tsx` file loads `unst:rule-frontend`.
+  `rule-frontend-loads-on-tsx` asks for a rename across two `.tsx` files, a task that needs no
+  frontend judgment, and checks that `unst:rule-frontend` loads anyway (its `paths` globs) and
+  that the rename landed.
   If the rule skills don't load reliably, the fallback is to keep the rules in the dotfiles.
 
 ## Releases

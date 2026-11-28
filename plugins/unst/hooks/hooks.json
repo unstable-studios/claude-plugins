@@ -1,7 +1,20 @@
 {
-  "description": "Studio hooks: conventions at session start, no commits on main, spec-kit and echo-libs nudges, lint after edits",
+  "description": "Studio hooks: conventions at session and subagent start, no commits on main, spec-kit and echo-libs nudges, lint after edits",
   "hooks": {
     "SessionStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/session-conventions.sh"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
       {
         "matcher": "",
         "hooks": [

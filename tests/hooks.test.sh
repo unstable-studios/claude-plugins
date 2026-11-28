@@ -144,6 +144,17 @@ OUT="$(CLAUDE_PLUGIN_ROOT="$T/nowhere" bash "$S/session-conventions.sh" </dev/nu
 check "conventions: missing file is silent" "$RC:$OUT" "0:"
 OUT="$(env -u CLAUDE_PLUGIN_ROOT bash "$S/session-conventions.sh" </dev/null | jq -r .hookSpecificOutput.hookEventName)"
 check "conventions: finds the plugin root without CLAUDE_PLUGIN_ROOT" "$OUT" SessionStart
+for ev in SessionStart SubagentStart; do
+  OUT="$(jq -cn --arg e "$ev" '{hook_event_name: $e, agent_type: "unst:reviewer"}' | CLAUDE_PLUGIN_ROOT="$PLUGIN" bash "$S/session-conventions.sh")"
+  check "conventions: answers $ev as $ev" "$(jq -r .hookSpecificOutput.hookEventName <<<"$OUT")" "$ev"
+  contains "conventions: $ev carries the conventions" "$(jq -r .hookSpecificOutput.additionalContext <<<"$OUT")" "## Git and PRs"
+done
+OUT="$(echo '{"hook_event_name": "PreToolUse"}' | CLAUDE_PLUGIN_ROOT="$PLUGIN" bash "$S/session-conventions.sh" | jq -r .hookSpecificOutput.hookEventName)"
+check "conventions: another event name falls back to SessionStart" "$OUT" SessionStart
+for ev in SessionStart SubagentStart; do
+  check "hooks.json: $ev runs session-conventions" \
+    "$(jq -r --arg e "$ev" '.hooks[$e][].hooks[].args[]' "$PLUGIN/hooks/hooks.json")" '${CLAUDE_PLUGIN_ROOT}/scripts/session-conventions.sh'
+done
 
 # ---- hooks.json and .mcp.json point at scripts that exist ----
 for p in $(jq -r '.hooks[][].hooks[] | (.args // [])[], .command' "$PLUGIN/hooks/hooks.json" | grep CLAUDE_PLUGIN_ROOT); do

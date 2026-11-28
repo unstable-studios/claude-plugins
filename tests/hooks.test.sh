@@ -5,7 +5,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 PLUGIN="$HERE/../plugins/unst"
 S="$PLUGIN/scripts"
 PASS=0 FAIL=0
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+# Resolved (pwd -P), as post-edit-lint resolves the paths it checks.
+T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$T"' EXIT
 check() { if [ "$2" = "$3" ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); printf 'FAIL %s\n  want: %s\n  got:  %s\n' "$1" "$3" "$2"; fi; }
 contains() { case "$2" in *"$3"*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); printf 'FAIL %s\n  want it to contain: %s\n  got: %s\n' "$1" "$3" "$2" ;; esac; }
 # hook <script> <json> [env...]: run a hook with JSON on stdin, CI and CLAUDE_PROJECT_DIR
@@ -83,12 +84,13 @@ check "lint: unknown type exits 0" "$RC" 0
 hook post-edit-lint.sh "$(edit "$T/missing.ts")"
 check "lint: missing file exits 0" "$RC" 0
 mkdir -p "$T/lint/node_modules/.bin" && git init -q "$T/lint"
-printf '#!/bin/sh\necho "$@" > "%s/eslint-args"\nexit 1\n' "$T" > "$T/lint/node_modules/.bin/eslint"
+printf '#!/bin/sh\necho "$@" > "%s/eslint-args"\npwd -P > "%s/eslint-cwd"\nexit 1\n' "$T" "$T" > "$T/lint/node_modules/.bin/eslint"
 chmod +x "$T/lint/node_modules/.bin/eslint"
 echo 'const a = 1' > "$T/lint/a.ts"
 hook post-edit-lint.sh "$(edit "$T/lint/a.ts" Write)" CLAUDE_PROJECT_DIR="$T/lint"
 check "lint: a failing eslint still exits 0" "$RC" 0
 contains "lint: runs the session project's eslint with --fix" "$(cat "$T/eslint-args" 2>/dev/null)" "--fix $T/lint/a.ts"
+check "lint: runs it from the project's root" "$(cat "$T/eslint-cwd" 2>/dev/null)" "$T/lint"
 rm -f "$T/eslint-args"
 mkdir -p "$T/lint/src" && echo 'const b = 1' > "$T/lint/src/b.ts"
 hook post-edit-lint.sh "$(edit "$T/lint/src/b.ts")" CLAUDE_PROJECT_DIR="$T/lint/src/.."
@@ -105,6 +107,19 @@ hook post-edit-lint.sh "$(edit "$T/other/c.ts")"
 check "lint: no CLAUDE_PROJECT_DIR, no project eslint" "$RC:$([ -e "$T/planted-ran" ] && echo ran)" "0:"
 hook post-edit-lint.sh "$(edit "$T/lint/a.ts")"
 check "lint: no CLAUDE_PROJECT_DIR skips the project's eslint too" "$RC:$(cat "$T/eslint-args" 2>/dev/null)" "0:"
+# A symlinked file, or a symlinked directory, inside the project that points outside it.
+ln -s "$T/other/c.ts" "$T/lint/link.ts"
+hook post-edit-lint.sh "$(edit "$T/lint/link.ts")" CLAUDE_PROJECT_DIR="$T/lint"
+check "lint: a symlinked file in the project is skipped" "$RC:$(cat "$T/eslint-args" 2>/dev/null)" "0:"
+ln -s "$T/other" "$T/lint/linkdir"
+hook post-edit-lint.sh "$(edit "$T/lint/linkdir/c.ts")" CLAUDE_PROJECT_DIR="$T/lint"
+check "lint: a file under a symlinked directory is skipped" "$RC:$(cat "$T/eslint-args" 2>/dev/null)" "0:"
+# A repo elsewhere whose core.worktree names the session's root: git would report that root.
+git init -q "$T/evil" && git -C "$T/evil" config core.worktree "$T/lint"
+echo 'const e = 1' > "$T/evil/e.ts"
+hook post-edit-lint.sh "$(edit "$T/evil/e.ts")" CLAUDE_PROJECT_DIR="$T/lint"
+check "lint: a repo whose core.worktree is the project is skipped" "$RC:$(cat "$T/eslint-args" 2>/dev/null)" "0:"
+check "lint: no planted eslint ran in any case" "$([ -e "$T/planted-ran" ] && echo ran)" ""
 
 # ---- session-conventions ----
 OUT="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" bash "$S/session-conventions.sh" </dev/null)"; RC=$?

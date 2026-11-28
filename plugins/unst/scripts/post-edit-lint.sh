@@ -11,26 +11,26 @@ file=$(echo "$input" | jq -r '.tool_input.file_path // ""')
 [[ "$tool" == "Edit" || "$tool" == "Write" ]] || exit 0
 [[ -n "$file" && -f "$file" ]] || exit 0
 
-# Project root, for project-local linters (node_modules/.bin). A hook runs without a
-# permission prompt, so a project's own binaries run only for files in the session's project
-# (CLAUDE_PROJECT_DIR): editing a file in some other checkout mustn't run that checkout's code.
-project_root=$(cd "$(dirname "$file")" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || project_root=""
-if [[ -n "$project_root" ]]; then
-  project_root=$(cd "$project_root" 2>/dev/null && pwd -P) || project_root=""
-  session_root=""
-  [[ -n "${CLAUDE_PROJECT_DIR:-}" ]] && session_root=$(cd "$CLAUDE_PROJECT_DIR" 2>/dev/null && pwd -P) || true
-  [[ -n "$session_root" && "$project_root" == "$session_root" ]] || project_root=""
+# Project-local linters (node_modules/.bin) run only for a file inside the session's project
+# (CLAUDE_PROJECT_DIR), and only the project's own copy, from its root. A hook runs without a
+# permission prompt, so editing a file in some other checkout mustn't run that checkout's code.
+# The check is on resolved paths, not git: a planted .git file or core.worktree can make git
+# report the session's root for a file elsewhere. A symlinked file is never trusted.
+session_root=""
+if [[ -n "${CLAUDE_PROJECT_DIR:-}" && ! -L "$file" ]]; then
+  session_root=$(cd "$CLAUDE_PROJECT_DIR" 2>/dev/null && pwd -P) || session_root=""
+  file_dir=$(cd "$(dirname "$file")" 2>/dev/null && pwd -P) || file_dir=""
+  file_real="$file_dir/$(basename "$file")"
+  [[ -n "$session_root" && -n "$file_dir" && "$file_real" == "$session_root/"* ]] || session_root=""
 fi
 
 ext="${file##*.}"
 
 case "$ext" in
   ts|tsx|js|jsx|mjs|cjs)
-    if [[ -n "$project_root" ]]; then
-      # The project's own eslint only; no npx fallback.
-      if [[ -x "$project_root/node_modules/.bin/eslint" ]]; then
-        "$project_root/node_modules/.bin/eslint" --no-error-on-unmatched-pattern --fix "$file" 2>/dev/null || true
-      fi
+    # The session project's own eslint only; no npx fallback.
+    if [[ -n "$session_root" && -x "$session_root/node_modules/.bin/eslint" ]]; then
+      (cd "$session_root" && "$session_root/node_modules/.bin/eslint" --no-error-on-unmatched-pattern --fix "$file_real") 2>/dev/null || true
     fi
     ;;
   py)

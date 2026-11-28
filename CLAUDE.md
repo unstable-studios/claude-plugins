@@ -19,8 +19,8 @@ Design: mkhnsn/dotfiles#192 (decisions comment).
   cross-references between skills, agents and the conventions use the prefixed names.
 - Plugins have no rules or CLAUDE.md component: file-specific rules are `skills/rule-*` with
   `paths` globs, and always-on text is `skills/conventions/SKILL.md`, which
-  `scripts/session-conventions.sh` injects at `SessionStart` (10,000-character cap; a test
-  checks it).
+  `scripts/session-conventions.sh` injects at `SessionStart` and `SubagentStart`
+  (10,000-character cap; a test checks it).
 - Plugin agents ignore `permissionMode`, `hooks`, `mcpServers` and `initialPrompt`; use only
   `name`, `description`, `tools` (and `model` if needed) in agent frontmatter.
 - Hook commands use exec form (`"command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/..."]`).

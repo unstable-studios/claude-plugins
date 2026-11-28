@@ -1,0 +1,115 @@
+#!/bin/bash
+# Tests for the unst plugin's hook scripts and hooks/hooks.json. Needs bash, git and jq.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PLUGIN="$HERE/../plugins/unst"
+S="$PLUGIN/scripts"
+PASS=0 FAIL=0
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+check() { if [ "$2" = "$3" ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); printf 'FAIL %s\n  want: %s\n  got:  %s\n' "$1" "$3" "$2"; fi; }
+contains() { case "$2" in *"$3"*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); printf 'FAIL %s\n  want it to contain: %s\n  got: %s\n' "$1" "$3" "$2" ;; esac; }
+# hook <script> <json> [env...]: run a hook with JSON on stdin, CI unset unless given.
+hook() { local s="$1" j="$2"; shift 2; OUT="$(printf '%s' "$j" | env -u CI "$@" bash "$S/$s" 2>&1)"; RC=$?; }
+repo() { git init -q -b "$2" "$1" && git -C "$1" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m init; }
+
+# ---- guard-main-branch ----
+repo "$T/main" main
+repo "$T/feat" feat/x
+cmd() { jq -cn --arg c "$1" '{tool_input: {command: $c}}'; }
+(cd "$T/main" && hook guard-main-branch.sh "$(cmd 'git commit -m x')")
+check "guard: commit on main exits 0" "$RC" 0
+check "guard: commit on main asks" "$(jq -r .hookSpecificOutput.permissionDecision <<<"$OUT")" ask
+(cd "$T/main" && hook guard-main-branch.sh "$(cmd 'git -C . push origin HEAD')")
+check "guard: git -C push on main asks" "$(jq -r .hookSpecificOutput.permissionDecision <<<"$OUT")" ask
+(cd "$T/main" && hook guard-main-branch.sh "$(cmd 'echo hi && git push')")
+check "guard: chained push on main asks" "$(jq -r .hookSpecificOutput.permissionDecision <<<"$OUT")" ask
+(cd "$T/main" && hook guard-main-branch.sh "$(cmd 'git status')")
+check "guard: git status on main is silent" "$RC:$OUT" "0:"
+(cd "$T/feat" && hook guard-main-branch.sh "$(cmd 'git commit -m x')")
+check "guard: commit on a branch is silent" "$RC:$OUT" "0:"
+(cd "$T" && hook guard-main-branch.sh "$(cmd 'git commit -m x')")
+check "guard: outside a repo is silent" "$RC:$OUT" "0:"
+(cd "$T/main" && hook guard-main-branch.sh 'not json')
+check "guard: bad input exits 0" "$RC" 0
+
+# ---- nudge-speckit ----
+edit() { jq -cn --arg t "${2:-Edit}" --arg f "$1" '{tool_name: $t, tool_input: {file_path: $f}}'; }
+repo "$T/nospec" main
+hook nudge-speckit.sh "$(edit "$T/nospec/a.ts")"
+check "speckit: no .specify exits 0" "$RC" 0
+contains "speckit: no .specify suggests spec-kit" "$OUT" "specify init"
+hook nudge-speckit.sh "$(edit "$T/nospec/a.ts")" CI=true
+check "speckit: silent when CI is set" "$RC:$OUT" "0:"
+mkdir -p "$T/nospec/.specify"
+hook nudge-speckit.sh "$(edit "$T/nospec/a.ts")"
+contains "speckit: .specify without specs nudges /speckit-specify" "$OUT" "/speckit-specify"
+mkdir -p "$T/nospec/specs/001-x" && touch "$T/nospec/specs/001-x/spec.md"
+hook nudge-speckit.sh "$(edit "$T/nospec/a.ts")"
+check "speckit: specs present is silent" "$RC:$OUT" "0:"
+repo "$T/ignored" main && touch "$T/ignored/.specifyignore"
+hook nudge-speckit.sh "$(edit "$T/ignored/a.ts")"
+check "speckit: .specifyignore is silent" "$RC:$OUT" "0:"
+hook nudge-speckit.sh "$(edit "$T/nospec/a.ts" Read)"
+check "speckit: other tools are ignored" "$RC:$OUT" "0:"
+hook nudge-speckit.sh "$(edit "$T/not-a-repo/a.ts")"
+check "speckit: outside a repo is silent" "$RC:$OUT" "0:"
+
+# ---- nudge-echo-libs ----
+P="$T/app"
+mkdir -p "$P/src" "$P/node_modules/@unstable-studios/ui" "$P/node_modules/@unstable-studios/auth"
+echo '# ui' > "$P/node_modules/@unstable-studios/ui/README.md"
+printf "import { Button } from '@unstable-studios/ui'\nimport x from '@unstable-studios/auth'\n" > "$P/src/a.tsx"
+hook nudge-echo-libs.sh "$(edit "$P/src/a.tsx")"
+check "echo-libs: exits 0" "$RC" 0
+contains "echo-libs: lists the README that exists" "$OUT" "@unstable-studios/ui/README.md"
+case "$OUT" in *auth/README.md*) FAIL=$((FAIL+1)); echo "FAIL echo-libs: listed a missing README" ;; *) PASS=$((PASS+1)) ;; esac
+hook nudge-echo-libs.sh "$(edit "$P/src/a.tsx")" CI=1
+check "echo-libs: silent when CI is set" "$RC:$OUT" "0:"
+echo 'const a = 1' > "$P/src/b.ts"
+hook nudge-echo-libs.sh "$(edit "$P/src/b.ts")"
+check "echo-libs: no imports is silent" "$RC:$OUT" "0:"
+hook nudge-echo-libs.sh "$(edit "$P/README.md")"
+check "echo-libs: non-source files are ignored" "$RC:$OUT" "0:"
+hook nudge-echo-libs.sh "$(edit "$P/src/new.ts")"
+check "echo-libs: a file not yet created is ignored" "$RC:$OUT" "0:"
+
+# ---- post-edit-lint ----
+echo 'x' > "$T/f.unknownext"
+hook post-edit-lint.sh "$(edit "$T/f.unknownext")"
+check "lint: unknown type exits 0" "$RC" 0
+hook post-edit-lint.sh "$(edit "$T/missing.ts")"
+check "lint: missing file exits 0" "$RC" 0
+mkdir -p "$T/lint/node_modules/.bin" && git init -q "$T/lint"
+printf '#!/bin/sh\necho "$@" > "%s/eslint-args"\nexit 1\n' "$T" > "$T/lint/node_modules/.bin/eslint"
+chmod +x "$T/lint/node_modules/.bin/eslint"
+echo 'const a = 1' > "$T/lint/a.ts"
+hook post-edit-lint.sh "$(edit "$T/lint/a.ts" Write)"
+check "lint: a failing eslint still exits 0" "$RC" 0
+contains "lint: runs the project's eslint with --fix" "$(cat "$T/eslint-args" 2>/dev/null)" "--fix $T/lint/a.ts"
+
+# ---- session-conventions ----
+OUT="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" bash "$S/session-conventions.sh" </dev/null)"; RC=$?
+check "conventions: exits 0" "$RC" 0
+check "conventions: SessionStart output" "$(jq -r .hookSpecificOutput.hookEventName <<<"$OUT")" SessionStart
+ctx="$(jq -r .hookSpecificOutput.additionalContext <<<"$OUT")"
+for h in "## Writing" "## Working" "## Git and PRs" "unst:reviewer" "/unst:pr"; do contains "conventions: has $h" "$ctx" "$h"; done
+case "$ctx" in *"user-invocable"*|---*) FAIL=$((FAIL+1)); echo "FAIL conventions: frontmatter leaked into the context" ;; *) PASS=$((PASS+1)) ;; esac
+# Claude Code caps additionalContext at 10,000 characters.
+n="$(printf '%s' "$ctx" | wc -m | tr -d ' ')"
+if [ "$n" -lt 10000 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL conventions: $n characters, cap is 10,000"; fi
+OUT="$(CLAUDE_PLUGIN_ROOT="$T/nowhere" bash "$S/session-conventions.sh" </dev/null)"; RC=$?
+check "conventions: missing file is silent" "$RC:$OUT" "0:"
+OUT="$(env -u CLAUDE_PLUGIN_ROOT bash "$S/session-conventions.sh" </dev/null | jq -r .hookSpecificOutput.hookEventName)"
+check "conventions: finds the plugin root without CLAUDE_PLUGIN_ROOT" "$OUT" SessionStart
+
+# ---- hooks.json and .mcp.json point at scripts that exist ----
+for p in $(jq -r '.hooks[][].hooks[] | (.args // [])[], .command' "$PLUGIN/hooks/hooks.json" | grep CLAUDE_PLUGIN_ROOT); do
+  f="${p//\$\{CLAUDE_PLUGIN_ROOT\}/$PLUGIN}"
+  if [ -x "$f" ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL hooks.json: $p is not an executable file"; fi
+done
+h="$(jq -r '.mcpServers.cloudflare.headersHelper' "$PLUGIN/.mcp.json" | tr -d '"')"
+f="${h//\$\{CLAUDE_PLUGIN_ROOT\}/$PLUGIN}"
+if [ -x "$f" ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL .mcp.json: $h is not an executable file"; fi
+
+echo "hooks: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

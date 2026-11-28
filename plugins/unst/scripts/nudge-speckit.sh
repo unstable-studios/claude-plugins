@@ -5,6 +5,7 @@
 set -euo pipefail
 
 [[ -z "${CI:-}" ]] || exit 0
+command -v jq >/dev/null 2>&1 || exit 0
 
 input=$(cat)
 tool=$(echo "$input" | jq -r '.tool_name // ""')

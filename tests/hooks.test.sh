@@ -84,6 +84,8 @@ check "lint: unknown type exits 0" "$RC" 0
 hook post-edit-lint.sh "$(edit "$T/missing.ts")"
 check "lint: missing file exits 0" "$RC" 0
 mkdir -p "$T/lint/node_modules/.bin" && git init -q "$T/lint"
+# Only repos whose origin is an org repo on GitHub are linted.
+git -C "$T/lint" remote add origin git@github.com:unstable-studios/lint.git
 printf '#!/bin/sh\necho "$@" > "%s/eslint-args"\npwd -P > "%s/eslint-cwd"\nexit 1\n' "$T" "$T" > "$T/lint/node_modules/.bin/eslint"
 chmod +x "$T/lint/node_modules/.bin/eslint"
 echo 'const a = 1' > "$T/lint/a.ts"
@@ -134,6 +136,7 @@ check "lint: CI set skips the project's eslint" "$RC:$(cat "$T/eslint-args" 2>/d
 # stub <dir> <tag>: an eslint that records its tag, arguments and working directory.
 stub_eslint() { mkdir -p "$1/node_modules/.bin"; printf '#!/bin/sh\necho "%s $*" > "%s/eslint-args"\npwd -P > "%s/eslint-cwd"\n' "$2" "$T" "$T" > "$1/node_modules/.bin/eslint"; chmod +x "$1/node_modules/.bin/eslint"; }
 mkdir -p "$T/src" && git init -q "$T/src/app" && stub_eslint "$T/src" folder && stub_eslint "$T/src/app" app
+git -C "$T/src/app" remote add origin https://github.com/mkhnsn/app.git
 mkdir -p "$T/src/app/lib" && echo 'const s = 1' > "$T/src/app/lib/s.ts"
 hook post-edit-lint.sh "$(edit "$T/src/app/lib/s.ts")" CLAUDE_PROJECT_DIR="$T/src"
 check "lint: a repo under the folder lints with its own eslint" "$(cat "$T/eslint-args" 2>/dev/null)" "app --no-error-on-unmatched-pattern --fix $T/src/app/lib/s.ts"
@@ -141,11 +144,27 @@ check "lint: and runs it from that repo's root" "$(cat "$T/eslint-cwd" 2>/dev/nu
 rm -f "$T/eslint-args"
 echo 'const f = 1' > "$T/src/loose.ts"
 hook post-edit-lint.sh "$(edit "$T/src/loose.ts")" CLAUDE_PROJECT_DIR="$T/src"
-check "lint: a file in the folder outside any repo uses the folder's eslint" "$(cat "$T/eslint-args" 2>/dev/null)" "folder --no-error-on-unmatched-pattern --fix $T/src/loose.ts"
+check "lint: a loose file outside any repo is skipped" "$RC:$(cat "$T/eslint-args" 2>/dev/null)" "0:"
 rm -f "$T/eslint-args"
 git init -q "$T/src/app/vendor/dep" && stub_eslint "$T/src/app/vendor/dep" dep && echo 'const n = 1' > "$T/src/app/vendor/dep/n.ts"
 hook post-edit-lint.sh "$(edit "$T/src/app/vendor/dep/n.ts")" CLAUDE_PROJECT_DIR="$T/src"
 check "lint: a repo nested in a repo under the folder is skipped" "$RC:$(cat "$T/eslint-args" 2>/dev/null)" "0:"
+# Origins: other owners, other hosts and no origin are skipped; each org form lints.
+git init -q "$T/src/third" && stub_eslint "$T/src/third" third && echo 'const t = 1' > "$T/src/third/t.ts"
+for o in https://github.com/someone-else/third.git git@github.com:unstable-studios-fork/third.git https://gitlab.com/unstable-studios/third.git https://github.com.evil.example/unstable-studios/third.git; do
+  git -C "$T/src/third" remote remove origin 2>/dev/null; git -C "$T/src/third" remote add origin "$o"
+  hook post-edit-lint.sh "$(edit "$T/src/third/t.ts")" CLAUDE_PROJECT_DIR="$T/src"
+  check "lint: origin $o is skipped" "$RC:$(cat "$T/eslint-args" 2>/dev/null)" "0:"
+done
+git -C "$T/src/third" remote remove origin
+hook post-edit-lint.sh "$(edit "$T/src/third/t.ts")" CLAUDE_PROJECT_DIR="$T/src"
+check "lint: a repo with no origin is skipped" "$RC:$(cat "$T/eslint-args" 2>/dev/null)" "0:"
+for o in https://github.com/unstable-studios/third ssh://git@github.com/mkhnsn/third.git git@github.com:unstable-studios/third.git; do
+  git -C "$T/src/third" remote remove origin 2>/dev/null; git -C "$T/src/third" remote add origin "$o"
+  hook post-edit-lint.sh "$(edit "$T/src/third/t.ts")" CLAUDE_PROJECT_DIR="$T/src"
+  check "lint: origin $o lints" "$(cat "$T/eslint-args" 2>/dev/null)" "third --no-error-on-unmatched-pattern --fix $T/src/third/t.ts"
+  rm -f "$T/eslint-args"
+done
 check "lint: no planted eslint ran in any case" "$([ -e "$T/planted-ran" ] && echo ran)" ""
 
 # ---- hooks that need jq exit 0 quietly without it ----

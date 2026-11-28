@@ -8,8 +8,9 @@ PASS=0 FAIL=0
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 check() { if [ "$2" = "$3" ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); printf 'FAIL %s\n  want: %s\n  got:  %s\n' "$1" "$3" "$2"; fi; }
 contains() { case "$2" in *"$3"*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); printf 'FAIL %s\n  want it to contain: %s\n  got: %s\n' "$1" "$3" "$2" ;; esac; }
-# hook <script> <json> [env...]: run a hook with JSON on stdin, CI unset unless given.
-hook() { local s="$1" j="$2"; shift 2; OUT="$(printf '%s' "$j" | env -u CI "$@" bash "$S/$s" 2>&1)"; RC=$?; }
+# hook <script> <json> [env...]: run a hook with JSON on stdin, CI and CLAUDE_PROJECT_DIR
+# unset unless given.
+hook() { local s="$1" j="$2"; shift 2; OUT="$(printf '%s' "$j" | env -u CI -u CLAUDE_PROJECT_DIR "$@" bash "$S/$s" 2>&1)"; RC=$?; }
 repo() { git init -q -b "$2" "$1" && git -C "$1" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m init; }
 
 # ---- guard-main-branch ----
@@ -83,9 +84,25 @@ mkdir -p "$T/lint/node_modules/.bin" && git init -q "$T/lint"
 printf '#!/bin/sh\necho "$@" > "%s/eslint-args"\nexit 1\n' "$T" > "$T/lint/node_modules/.bin/eslint"
 chmod +x "$T/lint/node_modules/.bin/eslint"
 echo 'const a = 1' > "$T/lint/a.ts"
-hook post-edit-lint.sh "$(edit "$T/lint/a.ts" Write)"
+hook post-edit-lint.sh "$(edit "$T/lint/a.ts" Write)" CLAUDE_PROJECT_DIR="$T/lint"
 check "lint: a failing eslint still exits 0" "$RC" 0
-contains "lint: runs the project's eslint with --fix" "$(cat "$T/eslint-args" 2>/dev/null)" "--fix $T/lint/a.ts"
+contains "lint: runs the session project's eslint with --fix" "$(cat "$T/eslint-args" 2>/dev/null)" "--fix $T/lint/a.ts"
+rm -f "$T/eslint-args"
+mkdir -p "$T/lint/src" && echo 'const b = 1' > "$T/lint/src/b.ts"
+hook post-edit-lint.sh "$(edit "$T/lint/src/b.ts")" CLAUDE_PROJECT_DIR="$T/lint/src/.."
+check "lint: project dir given another way still matches" "$(cat "$T/eslint-args" 2>/dev/null)" "--no-error-on-unmatched-pattern --fix $T/lint/src/b.ts"
+rm -f "$T/eslint-args"
+# Another checkout with a planted eslint: never run, whatever the session's project is.
+mkdir -p "$T/other/node_modules/.bin" && git init -q "$T/other"
+printf '#!/bin/sh\ntouch "%s/planted-ran"\n' "$T" > "$T/other/node_modules/.bin/eslint"
+chmod +x "$T/other/node_modules/.bin/eslint"
+echo 'const c = 1' > "$T/other/c.ts"
+hook post-edit-lint.sh "$(edit "$T/other/c.ts")" CLAUDE_PROJECT_DIR="$T/lint"
+check "lint: another repo's eslint doesn't run" "$RC:$([ -e "$T/planted-ran" ] && echo ran)" "0:"
+hook post-edit-lint.sh "$(edit "$T/other/c.ts")"
+check "lint: no CLAUDE_PROJECT_DIR, no project eslint" "$RC:$([ -e "$T/planted-ran" ] && echo ran)" "0:"
+hook post-edit-lint.sh "$(edit "$T/lint/a.ts")"
+check "lint: no CLAUDE_PROJECT_DIR skips the project's eslint too" "$RC:$(cat "$T/eslint-args" 2>/dev/null)" "0:"
 
 # ---- session-conventions ----
 OUT="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" bash "$S/session-conventions.sh" </dev/null)"; RC=$?

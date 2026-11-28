@@ -17,11 +17,13 @@ file=$(echo "$input" | jq -r '.tool_input.file_path // ""')
 # checked on resolved paths, not git: a planted .git file or core.worktree can make git report
 # the folder for a file elsewhere. A symlinked file is never trusted, and a file whose resolved
 # path leaves the folder is skipped (sweep worktrees under ~/.cache/sweep, for one).
-# The lint root is the one repo between the file and the folder (the folder itself included):
-# the folder when there's none (a project without git), that repo when there's one (a session
-# started in ~/src), and nothing when there are two or more (a repo nested in a repo, such as a
-# submodule or a vendored clone). Skipped in CI: non-interactive sessions trust the folder
-# without a dialog.
+# The lint root is the one repo between the file and the folder (the folder itself included),
+# and only when its origin is an org repo on GitHub (unstable-studios or mkhnsn). Skipped: no
+# repo (a loose file), two or more (a repo nested in a repo, such as a submodule or a vendored
+# clone), any other origin or none, and CI, where non-interactive sessions trust the folder
+# without a dialog. The origin is what the repo's own config says: this keeps third-party clones
+# out, not a checkout that was set up to pass as an org repo.
+org_origin='^(https://github\.com/|ssh://git@github\.com/|git@github\.com:)(unstable-studios|mkhnsn)/[A-Za-z0-9._-]+(\.git)?/?$'
 lint_root=""
 if [[ -z "${CI:-}" && -n "${CLAUDE_PROJECT_DIR:-}" && ! -L "$file" ]]; then
   trusted=$(cd "$CLAUDE_PROJECT_DIR" 2>/dev/null && pwd -P) || trusted=""
@@ -35,10 +37,10 @@ if [[ -z "${CI:-}" && -n "${CLAUDE_PROJECT_DIR:-}" && ! -L "$file" ]]; then
       [[ "$d" == "$trusted" ]] && break
       d=$(dirname "$d")
     done
-    case ${#repos[@]} in
-      0) lint_root="$trusted" ;;
-      1) lint_root="${repos[0]}" ;;
-    esac
+    if [[ ${#repos[@]} -eq 1 ]]; then
+      origin=$(git -c core.fsmonitor=false -C "${repos[0]}" remote get-url origin 2>/dev/null) || origin=""
+      [[ "$origin" =~ $org_origin ]] && lint_root="${repos[0]}"
+    fi
   fi
 fi
 

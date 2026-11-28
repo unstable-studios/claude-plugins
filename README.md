@@ -43,15 +43,18 @@ so the rules stay in the dotfiles' `~/.claude/rules`.
 
 `post-edit-lint` runs a project's own `node_modules/.bin/eslint`, whose `eslint.config.*` is
 JavaScript, without a permission prompt, so it only does that for files inside the session's
-folder (`CLAUDE_PROJECT_DIR`), by resolved path:
+folder (`CLAUDE_PROJECT_DIR`), by resolved path, in org repos:
 
 - The lint root is the one git repo between the file and the folder, the folder included: the
-  repo the file is in when the session started in a folder of repos such as `~/src`, or the
-  folder itself when there's no repo. Eslint runs from the lint root.
-- Skipped: files in a repo nested in another repo (submodules, vendored clones), symlinked
-  files, files whose real path is outside the folder, sessions with no `CLAUDE_PROJECT_DIR`,
-  and CI (`CI` set). Sweep worktrees under `~/.cache/sweep` are outside the folder, so files
-  there aren't linted.
+  repo the file is in when the session started in a folder of repos such as `~/src`. Its
+  `origin` must be `github.com/unstable-studios/<repo>` or `github.com/mkhnsn/<repo>` (https or
+  ssh). Eslint runs from the lint root.
+- Skipped: loose files outside any repo, files in a repo nested in another repo (submodules,
+  vendored clones), repos with another origin or none, symlinked files, files whose real path is
+  outside the folder, sessions with no `CLAUDE_PROJECT_DIR`, and CI (`CI` set). Sweep worktrees
+  under `~/.cache/sweep` are outside the folder, so files there aren't linted.
+- The origin check keeps third-party clones out. It takes the repo's own config at its word, so
+  it isn't a defense against a checkout set up to pass as an org repo.
 - `ruff`, `rustfmt`, `gofmt` and `shfmt` come from `PATH` and run on any edited file.
 
 All hooks that read their input with `jq` exit quietly when it's missing.

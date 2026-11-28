@@ -1,8 +1,8 @@
 #!/bin/bash
 # SessionStart hook: add the studio conventions (skills/conventions/SKILL.md, without its
 # frontmatter) to the session's context as hookSpecificOutput.additionalContext.
-# Claude Code caps additionalContext at 10,000 characters; tests/session-conventions.test.sh
-# keeps the file under that. Never blocks a session: any failure exits 0 with no output.
+# Claude Code caps additionalContext at 10,000 characters; tests/hooks.test.sh checks the
+# file stays under it. Never blocks a session: any failure exits 0 with no output.
 set -uo pipefail
 
 root="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"

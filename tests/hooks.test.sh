@@ -128,7 +128,32 @@ echo 'const w = 1' > "$T/lint/vendor/w.ts"
 hook post-edit-lint.sh "$(edit "$T/lint/vendor/w.ts")" CLAUDE_PROJECT_DIR="$T/lint"
 check "lint: a file in a plain subdirectory still lints" "$(cat "$T/eslint-args" 2>/dev/null)" "--no-error-on-unmatched-pattern --fix $T/lint/vendor/w.ts"
 rm -f "$T/eslint-args"
+hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" CI=true
+check "lint: CI set skips the project's eslint" "$RC:$(cat "$T/eslint-args" 2>/dev/null)" "0:"
+# A session started in a folder of repos (~/src): each repo lints with its own eslint.
+# stub <dir> <tag>: an eslint that records its tag, arguments and working directory.
+stub_eslint() { mkdir -p "$1/node_modules/.bin"; printf '#!/bin/sh\necho "%s $*" > "%s/eslint-args"\npwd -P > "%s/eslint-cwd"\n' "$2" "$T" "$T" > "$1/node_modules/.bin/eslint"; chmod +x "$1/node_modules/.bin/eslint"; }
+mkdir -p "$T/src" && git init -q "$T/src/app" && stub_eslint "$T/src" folder && stub_eslint "$T/src/app" app
+mkdir -p "$T/src/app/lib" && echo 'const s = 1' > "$T/src/app/lib/s.ts"
+hook post-edit-lint.sh "$(edit "$T/src/app/lib/s.ts")" CLAUDE_PROJECT_DIR="$T/src"
+check "lint: a repo under the folder lints with its own eslint" "$(cat "$T/eslint-args" 2>/dev/null)" "app --no-error-on-unmatched-pattern --fix $T/src/app/lib/s.ts"
+check "lint: and runs it from that repo's root" "$(cat "$T/eslint-cwd" 2>/dev/null)" "$T/src/app"
+rm -f "$T/eslint-args"
+echo 'const f = 1' > "$T/src/loose.ts"
+hook post-edit-lint.sh "$(edit "$T/src/loose.ts")" CLAUDE_PROJECT_DIR="$T/src"
+check "lint: a file in the folder outside any repo uses the folder's eslint" "$(cat "$T/eslint-args" 2>/dev/null)" "folder --no-error-on-unmatched-pattern --fix $T/src/loose.ts"
+rm -f "$T/eslint-args"
+git init -q "$T/src/app/vendor/dep" && stub_eslint "$T/src/app/vendor/dep" dep && echo 'const n = 1' > "$T/src/app/vendor/dep/n.ts"
+hook post-edit-lint.sh "$(edit "$T/src/app/vendor/dep/n.ts")" CLAUDE_PROJECT_DIR="$T/src"
+check "lint: a repo nested in a repo under the folder is skipped" "$RC:$(cat "$T/eslint-args" 2>/dev/null)" "0:"
 check "lint: no planted eslint ran in any case" "$([ -e "$T/planted-ran" ] && echo ran)" ""
+
+# ---- hooks that need jq exit 0 quietly without it ----
+mkdir -p "$T/nojq"
+for s in nudge-speckit.sh nudge-echo-libs.sh post-edit-lint.sh guard-main-branch.sh; do
+  OUT="$(printf '%s' "$(edit "$T/lint/a.ts")" | env -u CI PATH="$T/nojq" "$BASH" "$S/$s" 2>&1)"; RC=$?
+  check "no jq: $s exits 0 quietly" "$RC:$OUT" "0:"
+done
 
 # ---- session-conventions ----
 OUT="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" bash "$S/session-conventions.sh" </dev/null)"; RC=$?

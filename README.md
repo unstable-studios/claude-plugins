@@ -33,10 +33,25 @@ Or in settings, with `extraKnownMarketplaces` and `enabledPlugins`:
 | :- | :- |
 | Skills | `apple-app`, `coding-rules`, `deck-copy`, `new-repo`, `next`, `pr`, `reviews`, `sweep`, `ui-copy` |
 | Rule skills | `rule-cloudflare`, `rule-frontend`, `rule-github-actions`, `rule-node`: file-specific rules with `paths` globs, so Claude loads them when it works on a matching file |
-| Conventions | `skills/conventions/SKILL.md`, added to every session's context by a `SessionStart` hook |
+| Conventions | `skills/conventions/SKILL.md`, added to the context of every session (`SessionStart`) and subagent (`SubagentStart`) |
 | Agents | `architect`, `debugger`, `docs`, `refactorer`, `reviewer`, `security`, `tester`, `ux-reviewer` |
-| Hooks | `guard-main-branch` (asks before a commit or push on `main`/`master`), `nudge-speckit` and `nudge-echo-libs` (advisory; silent when `CI` is set), `post-edit-lint` (lints after edits, in the background; the project's own `node_modules/.bin/eslint` runs only for files inside the session's project, `CLAUDE_PROJECT_DIR`, by resolved path; symlinked files and files in nested repos are skipped), `session-conventions` |
+| Hooks | `guard-main-branch` (asks before a commit or push on `main`/`master`), `nudge-speckit` and `nudge-echo-libs` (advisory; silent when `CI` is set), `post-edit-lint` (lints after edits, in the background; see below), `session-conventions` |
 | MCP | `cloudflare`: Cloudflare's API server, read-only through its token |
+
+`post-edit-lint` runs a project's own `node_modules/.bin/eslint`, whose `eslint.config.*` is
+JavaScript, without a permission prompt, so it only does that for files inside the session's
+folder (`CLAUDE_PROJECT_DIR`), by resolved path:
+
+- The lint root is the one git repo between the file and the folder, the folder included: the
+  repo the file is in when the session started in a folder of repos such as `~/src`, or the
+  folder itself when there's no repo. Eslint runs from the lint root.
+- Skipped: files in a repo nested in another repo (submodules, vendored clones), symlinked
+  files, files whose real path is outside the folder, sessions with no `CLAUDE_PROJECT_DIR`,
+  and CI (`CI` set). Sweep worktrees under `~/.cache/sweep` are outside the folder, so files
+  there aren't linted.
+- `ruff`, `rustfmt`, `gofmt` and `shfmt` come from `PATH` and run on any edited file.
+
+All hooks that read their input with `jq` exit quietly when it's missing.
 
 ## Layout
 

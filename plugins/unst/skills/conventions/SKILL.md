@@ -1,6 +1,6 @@
 ---
 name: conventions
-description: Unstable Studios working conventions (US English, UI and deck copy, deliverable formats, live docs, no backwards compatibility, docs updates, remote hosts, warnings, issues and priority labels, branches, commits and PRs). The unst plugin's SessionStart hook adds them to every session; read this if they're missing from context.
+description: Unstable Studios working conventions (US English, UI and deck copy, deliverable formats, live docs, no backwards compatibility, doc updates, remote hosts, warnings, issues and priority labels, branches, commits and PRs). The unst plugin's SessionStart hook adds them to every session; read this if they're missing from context.
 user-invocable: false
 ---
 

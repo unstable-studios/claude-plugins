@@ -1,0 +1,88 @@
+name: CI
+
+# Every PR and push to main. `ci-ok` passes when every job passed or was skipped; a ruleset can
+# require it. Plugin evals (claude plugin eval) need model credentials and aren't run here; see
+# README.md, "Tests and evals".
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  # The Claude Code release `claude plugin validate` runs from. Bump it here.
+  CLAUDE_CODE_VERSION: "2.1.326"
+
+jobs:
+  release-check:
+    if: startsWith(github.head_ref, 'release-please') || github.actor == 'release-please[bot]'
+    uses: unstable-studios/.github/.github/workflows/release-pr-check.yml@main
+
+  validate:
+    name: Validate (claude plugin validate, JSON)
+    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      # Static checks only: no credentials needed, and none are given.
+      - name: claude plugin validate
+        env:
+          npm_config_cache: ${{ runner.temp }}/npm-cache
+        run: |
+          npm install --prefix "$RUNNER_TEMP/claude" --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+          claude="$RUNNER_TEMP/claude/node_modules/.bin/claude"
+          "$claude" --version
+          "$claude" plugin validate .
+          "$claude" plugin validate ./plugins/unst
+
+      - name: JSON files parse
+        run: |
+          git ls-files '*.json' | while read -r f; do jq empty "$f" || { echo "::error file=$f::invalid JSON"; exit 1; }; done
+
+  shell:
+    name: Shell (shellcheck, tests)
+    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: shellcheck
+        run: |
+          mapfile -t files < <(git ls-files '*.sh' 'plugins/unst/scripts/*')
+          shellcheck --severity=warning "${files[@]}"
+
+      # The hook scripts and cf-mcp-headers. CI is unset for the nudge tests by the tests
+      # themselves.
+      - name: tests
+        run: bash tests/run.sh
+
+  ci-ok:
+    name: ci-ok
+    needs: [release-check, validate, shell]
+    if: always()
+    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "A job finished as: $r" >&2; exit 1 ;;
+            esac
+          done

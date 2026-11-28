@@ -11,26 +11,28 @@ contains() { case "$2" in *"$3"*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); print
 # hook <script> <json> [env...]: run a hook with JSON on stdin, CI and CLAUDE_PROJECT_DIR
 # unset unless given.
 hook() { local s="$1" j="$2"; shift 2; OUT="$(printf '%s' "$j" | env -u CI -u CLAUDE_PROJECT_DIR "$@" bash "$S/$s" 2>&1)"; RC=$?; }
+# in_dir <dir> <cmd...>: run a command in dir, in this shell, so OUT and RC stay set.
+in_dir() { local d="$1"; shift; cd "$d" || exit 1; "$@"; cd "$HERE" || exit 1; }
 repo() { git init -q -b "$2" "$1" && git -C "$1" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m init; }
 
 # ---- guard-main-branch ----
 repo "$T/main" main
 repo "$T/feat" feat/x
 cmd() { jq -cn --arg c "$1" '{tool_input: {command: $c}}'; }
-(cd "$T/main" && hook guard-main-branch.sh "$(cmd 'git commit -m x')")
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd 'git commit -m x')"
 check "guard: commit on main exits 0" "$RC" 0
 check "guard: commit on main asks" "$(jq -r .hookSpecificOutput.permissionDecision <<<"$OUT")" ask
-(cd "$T/main" && hook guard-main-branch.sh "$(cmd 'git -C . push origin HEAD')")
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd 'git -C . push origin HEAD')"
 check "guard: git -C push on main asks" "$(jq -r .hookSpecificOutput.permissionDecision <<<"$OUT")" ask
-(cd "$T/main" && hook guard-main-branch.sh "$(cmd 'echo hi && git push')")
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd 'echo hi && git push')"
 check "guard: chained push on main asks" "$(jq -r .hookSpecificOutput.permissionDecision <<<"$OUT")" ask
-(cd "$T/main" && hook guard-main-branch.sh "$(cmd 'git status')")
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd 'git status')"
 check "guard: git status on main is silent" "$RC:$OUT" "0:"
-(cd "$T/feat" && hook guard-main-branch.sh "$(cmd 'git commit -m x')")
+in_dir "$T/feat" hook guard-main-branch.sh "$(cmd 'git commit -m x')"
 check "guard: commit on a branch is silent" "$RC:$OUT" "0:"
-(cd "$T" && hook guard-main-branch.sh "$(cmd 'git commit -m x')")
+in_dir "$T" hook guard-main-branch.sh "$(cmd 'git commit -m x')"
 check "guard: outside a repo is silent" "$RC:$OUT" "0:"
-(cd "$T/main" && hook guard-main-branch.sh 'not json')
+in_dir "$T/main" hook guard-main-branch.sh 'not json'
 check "guard: bad input exits 0" "$RC" 0
 
 # ---- nudge-speckit ----

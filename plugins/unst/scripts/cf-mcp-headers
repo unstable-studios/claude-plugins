@@ -14,8 +14,8 @@
 # install directory (README.md, "Cloudflare MCP"); from a Mac:
 #   security find-generic-password -s cf-mcp -a cloudflare-readonly -w |
 #     ssh <host> '<plugin dir>/scripts/cf-mcp-headers --store-token -'
-# A plugin headersHelper gets no userConfig values and none of the session's credential
-# variables, which is why the token lives in the Keychain or the file.
+# The token comes from this per-machine store rather than a plugin userConfig value, so build
+# hosts need no prompt when the plugin is installed or enabled.
 SERVICE=cf-mcp
 ACCOUNT=cloudflare-readonly
 REF="op://Automation/Cloudflare MCP read-only Token/credential"

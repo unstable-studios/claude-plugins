@@ -57,9 +57,9 @@ tests/                            # shell tests for scripts/ (tests/run.sh)
 
 The `cloudflare` server gets its `Authorization` header from `scripts/cf-mcp-headers`, its
 `headersHelper`. The token is read-only and stored once per machine: in the login Keychain on
-macOS (service `cf-mcp`), in `~/.config/cf-mcp/token` (mode 0600) on Linux. A plugin's
-`headersHelper` gets no `userConfig` values and none of the session's credential variables,
-so the token can't come from the plugin's settings.
+macOS (service `cf-mcp`), in `~/.config/cf-mcp/token` (mode 0600) on Linux. The helper reads
+that per-machine store, rather than a `userConfig` value, so build hosts need no prompt when
+the plugin is installed or enabled.
 
 Store it with the installed plugin's copy of the script:
 

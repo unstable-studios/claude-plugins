@@ -1,0 +1,15 @@
+{
+  "name": "unstable-studios",
+  "description": "Unstable Studios Claude Code plugins",
+  "owner": {
+    "name": "Unstable Studios",
+    "email": "mike@unstablestudios.com"
+  },
+  "plugins": [
+    {
+      "name": "unst",
+      "source": "./plugins/unst",
+      "description": "Studio skills, agents, hooks, conventions and the Cloudflare MCP server"
+    }
+  ]
+}

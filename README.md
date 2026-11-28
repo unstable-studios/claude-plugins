@@ -1,12 +1,114 @@
 # claude-plugins
 
-The Unstable Studios Claude Code plugin marketplace. One plugin, `unst`: the studio's skills, agents, hooks and conventions.
+The Unstable Studios Claude Code plugin marketplace (`unstable-studios`). It has one plugin,
+`unst`: the studio's skills, agents, hooks, working conventions and the Cloudflare MCP server.
+Everything it adds is namespaced `unst:`, such as `/unst:pr` and the `unst:reviewer` agent.
 
-Install:
+## Install
 
 ```bash
 claude plugin marketplace add unstable-studios/claude-plugins
 claude plugin install unst@unstable-studios
 ```
 
-This repo is public. Nothing client-specific goes in it: no client names, account IDs or credentials.
+Or in settings, with `extraKnownMarketplaces` and `enabledPlugins`:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "unstable-studios": {
+      "source": { "source": "github", "repo": "unstable-studios/claude-plugins" }
+    }
+  },
+  "enabledPlugins": { "unst@unstable-studios": true }
+}
+```
+
+`plugin.json` sets `version`, so installs stay on a release until the next one; update with
+`claude plugin update unst@unstable-studios`. The hook scripts need `bash`, `git` and `jq`.
+
+## What's in `unst`
+
+| Component | Contents |
+| :- | :- |
+| Skills | `apple-app`, `coding-rules`, `deck-copy`, `new-repo`, `next`, `pr`, `reviews`, `sweep`, `ui-copy` |
+| Conventions | `skills/conventions/SKILL.md`, added to the context of every session (`SessionStart`) and subagent (`SubagentStart`) |
+| Agents | `architect`, `debugger`, `docs`, `refactorer`, `reviewer`, `security`, `tester`, `ux-reviewer` |
+| Hooks | `guard-main-branch` (asks before a commit or push on `main`/`master`), `nudge-speckit` and `nudge-echo-libs` (advisory; silent when `CI` is set), `post-edit-lint` (lints after edits, in the background; see below), `session-conventions` |
+| MCP | `cloudflare`: Cloudflare's API server, read-only through its token |
+
+File-specific rules (frontend, Node, Cloudflare, GitHub Actions) aren't in the plugin. Plugins
+have no rules component, and skills with `paths` globs didn't load on matching files in an eval,
+so the rules stay in the dotfiles' `~/.claude/rules`.
+
+`post-edit-lint` runs a project's own `node_modules/.bin/eslint`, whose `eslint.config.*` is
+JavaScript, without a permission prompt, so it only does that for files inside the session's
+folder (`CLAUDE_PROJECT_DIR`), by resolved path, in org repos:
+
+- The lint root is the one git repo between the file and the folder, the folder included: the
+  repo the file is in when the session started in a folder of repos such as `~/src`. Its
+  `origin` must be `github.com/unstable-studios/<repo>` or `github.com/mkhnsn/<repo>` (https or
+  ssh). Eslint runs from the lint root.
+- Skipped: loose files outside any repo, files in a repo nested in another repo (submodules,
+  vendored clones), repos with another origin or none, symlinked files, files whose real path is
+  outside the folder, sessions with no `CLAUDE_PROJECT_DIR`, and CI (`CI` set). Sweep worktrees
+  under `~/.cache/sweep` are outside the folder, so files there aren't linted.
+- The origin check keeps third-party clones out. It takes the repo's own config at its word, so
+  it isn't a defense against a checkout set up to pass as an org repo.
+- `ruff`, `rustfmt`, `gofmt` and `shfmt` come from `PATH` and run on any edited file.
+
+All hooks that read their input with `jq` exit quietly when it's missing.
+
+## Layout
+
+```text
+.claude-plugin/marketplace.json   # marketplace "unstable-studios"
+plugins/unst/
+├── .claude-plugin/plugin.json    # name, version (release-please bumps it)
+├── skills/<name>/SKILL.md        # plus references/ where a skill has them
+├── agents/*.md
+├── hooks/hooks.json              # runs scripts/ through ${CLAUDE_PLUGIN_ROOT}
+├── scripts/                      # hook scripts, cf-mcp-headers
+└── .mcp.json                     # the cloudflare server
+tests/                            # shell tests for scripts/ (tests/run.sh)
+```
+
+## Cloudflare MCP
+
+The `cloudflare` server gets its `Authorization` header from `scripts/cf-mcp-headers`, its
+`headersHelper`. The token is read-only and stored once per machine: in the login Keychain on
+macOS (service `cf-mcp`), in `~/.config/cf-mcp/token` (mode 0600) on Linux. The helper reads
+that per-machine store, rather than a `userConfig` value, so build hosts need no prompt when
+the plugin is installed or enabled.
+
+Store it with the installed plugin's copy of the script:
+
+```bash
+unst="$(ls -td ~/.claude/plugins/cache/unstable-studios/unst/*/ | head -1)"
+"$unst/scripts/cf-mcp-headers" --store-token     # reads 1Password
+"$unst/scripts/cf-mcp-headers" --store-token -   # reads the token on stdin
+```
+
+On a machine with no token, the helper fails and the static `Bearer missing` header is sent:
+the server refuses it, the connection fails, and Claude Code doesn't fall back to an OAuth
+sign-in, which could grant write access.
+
+## Tests
+
+- `bash tests/run.sh` runs the shell tests (`tests/*.test.sh`) for the hook scripts,
+  `hooks/hooks.json`, `.mcp.json` and `cf-mcp-headers`. They need `bash`, `git` and `jq`.
+- `claude plugin validate .` and `claude plugin validate ./plugins/unst` check the
+  marketplace and the plugin. They need no credentials.
+- CI runs both on every PR, plus `shellcheck --severity=warning`.
+
+## Releases
+
+release-please opens a release PR from conventional commits on `main`. Merging it tags
+`vX.Y.Z`, updates `CHANGELOG.md` and `version.txt`, and sets `version` in
+`plugins/unst/.claude-plugin/plugin.json`.
+
+## Public repo
+
+This repo is public. Nothing client-specific goes in it: no client names, account IDs,
+hostnames of client systems, internal IPs or credentials. Client-specific setup lives in
+per-client private repos. Check what you add before you push.

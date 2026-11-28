@@ -4,19 +4,38 @@
 
 The Unstable Studios Claude Code plugin marketplace (`.claude-plugin/marketplace.json`, name
 `unstable-studios`) with one plugin, `unst`, under `plugins/unst/`. It carries the studio's
-skills, agents, hooks, MCP servers and the conventions injected at session start. Personal
-pieces (Mike's identity, machine settings, permissions, statusline) stay in mkhnsn/dotfiles,
-which installs this plugin.
+skills, agents, hooks, the Cloudflare MCP server and the conventions injected at session
+start. Personal pieces (Mike's identity, machine settings, permissions, statusline, local-app
+MCP servers) stay in mkhnsn/dotfiles, which installs this plugin. README.md has the layout.
 
 Design: mkhnsn/dotfiles#192 (decisions comment).
 
 ## Rules
 
-- Public repo: no client names, account IDs, hostnames of client systems or credentials.
-  Client-specific setup lives in per-client private repos.
-- Everything is namespaced `unst:` (`/unst:pr`, `unst:reviewer`); cross-references use the
-  prefixed names.
-- `plugin.json` `version` pins installs; release-please bumps it.
+- Public repo: no client names, account IDs, hostnames of client systems, internal IPs or
+  credentials. Client-specific setup lives in per-client private repos. Grep what you add
+  before pushing.
+- Everything is namespaced `unst:` (`/unst:pr`, `unst:reviewer`, the `unst:ui-copy` skill);
+  cross-references between skills, agents and the conventions use the prefixed names.
+- Plugins have no rules or CLAUDE.md component. File-specific rules stay in the dotfiles
+  (`~/.claude/rules`): skills with `paths` globs didn't load in an eval. Always-on text is
+  `skills/conventions/SKILL.md`, which
+  `scripts/session-conventions.sh` injects at `SessionStart` and `SubagentStart`
+  (10,000-character cap; a test checks it).
+- Plugin agents ignore `permissionMode`, `hooks`, `mcpServers` and `initialPrompt`; use only
+  `name`, `description`, `tools` (and `model` if needed) in agent frontmatter.
+- Hook commands use exec form (`"command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/..."]`).
+  Advisory hooks exit 0 and stay silent when `CI` is set.
+- `plugin.json` `version` pins installs; release-please bumps it (`extra-files`). Don't edit
+  it by hand.
+
+## Tests
+
+- `bash tests/run.sh`: shell tests for `scripts/`, `hooks/hooks.json` and `.mcp.json`.
+- `claude plugin validate .` and `claude plugin validate ./plugins/unst`: static, no
+  credentials.
+- Test suites run on a build host (echo-turbine), not the laptop; static checks
+  (shellcheck, jq, validate) are fine locally.
 
 ## Git workflow
 

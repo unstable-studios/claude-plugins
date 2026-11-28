@@ -1,0 +1,20 @@
+name: Release Please
+
+# Opens the release PR from conventional commits. Merging it tags vX.Y.Z and bumps
+# plugins/unst/.claude-plugin/plugin.json `version` (extra-files), which is what moves
+# installed copies of the plugin to the new release.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    uses: unstable-studios/.github/.github/workflows/release-please.yml@main
+    secrets:
+      GH_PAT_RELEASEPLEASE: ${{ secrets.GH_PAT_RELEASEPLEASE }}

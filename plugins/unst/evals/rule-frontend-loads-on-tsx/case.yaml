@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: rule-frontend-loads-on-tsx
-description: A rename that needs no frontend judgment edits .tsx files; only the paths globs explain rule-frontend loading.
-tags: [rules]
-context:
-  scaffold_script: fixture.sh

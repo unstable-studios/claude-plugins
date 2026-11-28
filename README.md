@@ -32,11 +32,14 @@ Or in settings, with `extraKnownMarketplaces` and `enabledPlugins`:
 | Component | Contents |
 | :- | :- |
 | Skills | `apple-app`, `coding-rules`, `deck-copy`, `new-repo`, `next`, `pr`, `reviews`, `sweep`, `ui-copy` |
-| Rule skills | `rule-cloudflare`, `rule-frontend`, `rule-github-actions`, `rule-node`: file-specific rules with `paths` globs, so Claude loads them when it works on a matching file |
 | Conventions | `skills/conventions/SKILL.md`, added to the context of every session (`SessionStart`) and subagent (`SubagentStart`) |
 | Agents | `architect`, `debugger`, `docs`, `refactorer`, `reviewer`, `security`, `tester`, `ux-reviewer` |
 | Hooks | `guard-main-branch` (asks before a commit or push on `main`/`master`), `nudge-speckit` and `nudge-echo-libs` (advisory; silent when `CI` is set), `post-edit-lint` (lints after edits, in the background; see below), `session-conventions` |
 | MCP | `cloudflare`: Cloudflare's API server, read-only through its token |
+
+File-specific rules (frontend, Node, Cloudflare, GitHub Actions) aren't in the plugin. Plugins
+have no rules component, and skills with `paths` globs didn't load on matching files in an eval,
+so the rules stay in the dotfiles' `~/.claude/rules`.
 
 `post-edit-lint` runs a project's own `node_modules/.bin/eslint`, whose `eslint.config.*` is
 JavaScript, without a permission prompt, so it only does that for files inside the session's
@@ -63,8 +66,7 @@ plugins/unst/
 ├── agents/*.md
 ├── hooks/hooks.json              # runs scripts/ through ${CLAUDE_PLUGIN_ROOT}
 ├── scripts/                      # hook scripts, cf-mcp-headers
-├── .mcp.json                     # the cloudflare server
-└── evals/                        # claude plugin eval cases
+└── .mcp.json                     # the cloudflare server
 tests/                            # shell tests for scripts/ (tests/run.sh)
 ```
 
@@ -88,24 +90,13 @@ On a machine with no token, the helper fails and the static `Bearer missing` hea
 the server refuses it, the connection fails, and Claude Code doesn't fall back to an OAuth
 sign-in, which could grant write access.
 
-## Tests and evals
+## Tests
 
 - `bash tests/run.sh` runs the shell tests (`tests/*.test.sh`) for the hook scripts,
   `hooks/hooks.json`, `.mcp.json` and `cf-mcp-headers`. They need `bash`, `git` and `jq`.
 - `claude plugin validate .` and `claude plugin validate ./plugins/unst` check the
   marketplace and the plugin. They need no credentials.
 - CI runs both on every PR, plus `shellcheck --severity=warning`.
-- Plugin evals call the model with your Claude Code credentials, so CI doesn't run them. Run
-  them on a machine that's signed in:
-
-  ```bash
-  claude plugin eval plugins/unst --scaffold --allow-tools Edit --ablation none
-  ```
-
-  `rule-frontend-loads-on-tsx` asks for a rename across two `.tsx` files, a task that needs no
-  frontend judgment, and checks that `unst:rule-frontend` loads anyway (its `paths` globs) and
-  that the rename landed.
-  If the rule skills don't load reliably, the fallback is to keep the rules in the dotfiles.
 
 ## Releases
 

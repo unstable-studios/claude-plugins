@@ -1,8 +1,7 @@
 name: CI
 
 # Every PR and push to main. `ci-ok` passes when every job passed or was skipped; a ruleset can
-# require it. Plugin evals (claude plugin eval) need model credentials and aren't run here; see
-# README.md, "Tests and evals".
+# require it.
 
 on:
   pull_request:

@@ -6,8 +6,7 @@ user-invocable: false
 
 # Unstable Studios conventions
 
-These apply in every project. A project's own CLAUDE.md takes precedence. File-specific rules
-(frontend, Node, Cloudflare, CI) are the `unst:rule-*` skills and load with matching files.
+These apply in every project. A project's own CLAUDE.md takes precedence.
 
 ## Writing
 

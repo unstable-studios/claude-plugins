@@ -17,8 +17,9 @@ Design: mkhnsn/dotfiles#192 (decisions comment).
   before pushing.
 - Everything is namespaced `unst:` (`/unst:pr`, `unst:reviewer`, the `unst:ui-copy` skill);
   cross-references between skills, agents and the conventions use the prefixed names.
-- Plugins have no rules or CLAUDE.md component: file-specific rules are `skills/rule-*` with
-  `paths` globs, and always-on text is `skills/conventions/SKILL.md`, which
+- Plugins have no rules or CLAUDE.md component. File-specific rules stay in the dotfiles
+  (`~/.claude/rules`): skills with `paths` globs didn't load in an eval. Always-on text is
+  `skills/conventions/SKILL.md`, which
   `scripts/session-conventions.sh` injects at `SessionStart` and `SubagentStart`
   (10,000-character cap; a test checks it).
 - Plugin agents ignore `permissionMode`, `hooks`, `mcpServers` and `initialPrompt`; use only
@@ -33,8 +34,7 @@ Design: mkhnsn/dotfiles#192 (decisions comment).
 - `bash tests/run.sh`: shell tests for `scripts/`, `hooks/hooks.json` and `.mcp.json`.
 - `claude plugin validate .` and `claude plugin validate ./plugins/unst`: static, no
   credentials.
-- `claude plugin eval plugins/unst --scaffold --allow-tools Edit --ablation none`: model calls, so not in CI.
-- Test suites and evals run on a build host (echo-turbine), not the laptop; static checks
+- Test suites run on a build host (echo-turbine), not the laptop; static checks
   (shellcheck, jq, validate) are fine locally.
 
 ## Git workflow

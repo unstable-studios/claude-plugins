@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/unstable-studios/claude-plugins/compare/v0.1.1...v0.1.2) (2026-11-28)
+
+
+### Features
+
+* **conventions:** add live docs, doc updates, deliverables, remote hosts ([#8](https://github.com/unstable-studios/claude-plugins/issues/8)) ([28e06bb](https://github.com/unstable-studios/claude-plugins/commit/28e06bb827ef310dbcc6e16fce73e799e309962a))
+
 ## [0.1.1](https://github.com/unstable-studios/claude-plugins/compare/v0.1.0...v0.1.1) (2026-11-28)
 
 

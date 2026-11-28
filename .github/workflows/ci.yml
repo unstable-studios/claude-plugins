@@ -48,8 +48,8 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/claude" --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
           claude="$RUNNER_TEMP/claude/node_modules/.bin/claude"
           "$claude" --version
-          "$claude" plugin validate .
-          "$claude" plugin validate ./plugins/unst
+          "$claude" plugin validate --strict .
+          "$claude" plugin validate --strict ./plugins/unst
 
       - name: JSON files parse
         run: |

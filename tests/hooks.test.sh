@@ -179,7 +179,7 @@ OUT="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" bash "$S/session-conventions.sh" </dev/null)
 check "conventions: exits 0" "$RC" 0
 check "conventions: SessionStart output" "$(jq -r .hookSpecificOutput.hookEventName <<<"$OUT")" SessionStart
 ctx="$(jq -r .hookSpecificOutput.additionalContext <<<"$OUT")"
-for h in "## Writing" "## Working" "## Git and PRs" "unst:reviewer" "/unst:pr"; do contains "conventions: has $h" "$ctx" "$h"; done
+for h in "## Writing" "## Working" "## Git and PRs" "unst:reviewer" "/unst:pr" "needs-action" "needs-input"; do contains "conventions: has $h" "$ctx" "$h"; done
 case "$ctx" in *"user-invocable"*|---*) FAIL=$((FAIL+1)); echo "FAIL conventions: frontmatter leaked into the context" ;; *) PASS=$((PASS+1)) ;; esac
 # Claude Code caps additionalContext at 10,000 characters.
 n="$(printf '%s' "$ctx" | wc -m | tr -d ' ')"

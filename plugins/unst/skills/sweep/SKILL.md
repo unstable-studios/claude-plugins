@@ -10,7 +10,7 @@ disable-model-invocation: true
 Run it as `/unst:sweep tabstash tabstash-apple spoolbook`. Repos come from `$ARGUMENTS`; if empty,
 ask which repos (one question, nothing else). Merging the PRs this run opens is approved only by
 the user's yes to the merge item in Checkpoint A. Bot PRs merge only on their own yes in
-Checkpoint A's bot-PR item, and release PRs only on their own yes in Checkpoint B.
+Checkpoint A's bot-PR item, and release PRs only on their own yes, given in chat or as the user's comment on the release PR.
 
 Works from the CLI and the desktop app: it uses the Agent tool, SendMessage, TaskStop,
 PushNotification, ToolSearch, the Rabbithole MCP, `gh`, and `get_usage` where the app has it. In the app, a long repo may instead go to its own session if the user
@@ -26,7 +26,7 @@ asks.
    Seen / Cause / Workaround / Waits on; Done when resolved, then move to "Fixed") and update an
    existing entry rather than duplicating it. Only the orchestrator writes the file; workers
    report blockers to it. A process improvement or bug with a known home goes into that repo as
-   an issue instead.
+   an issue instead. Checkpoint B lists both in its "Not waiting on you" line.
 2. **PRs into main only.** Branch `<type>/<short-description>`, conventional commits, explicit
    `git add <paths>`, PR body says `Closes #N`. Stack PRs when one change builds on another: the
    child's base is the parent branch. Before the parent merges, the orchestrator retargets the
@@ -84,17 +84,19 @@ asks.
      one (rule 3); when it's the same change, record that and the new head in the PR comment and
      merge on the new head.
 5. **Release-please PRs.** Leave them to release-please. No review and no edits; the orchestrator only
-   re-runs held CI (below) and, once checks pass, labels and comments on them (rule 9). List them
-   in Checkpoint B with what merging each one does (deploys, Terraform applies, package
+   re-runs held CI (below). They have no issue, so they get no label (the tracker queues runs
+   only from issues); list them under Needs input in Checkpoint B with what merging each one does (deploys, Terraform applies, package
    publishes, TestFlight uploads, and whether each would run now or be refused by a budget or
    account) and whether a breaking
-   change has callers in other repos that aren't ready. Merge only on the user's yes there.
+   change has callers in other repos that aren't ready. Merge only on the user's yes, given in chat or as the user's comment on the release PR;
+   check each release PR's thread before Checkpoint B and at every evaluation.
    A release PR opened by the release-please bot often has its CI run held as
    `action_required`. The orchestrator re-runs it (`gh run rerun <id> -R <owner>/<repo>`, with the id from `gh run
    list -R <owner>/<repo> --branch <head-branch> -s action_required --json databaseId,headSha`,
    re-running each run whose `headSha` is the PR's head; the approve
    endpoint is for fork PRs only) and confirms its checks pass (rule 4's check steps) before
-   listing it in Checkpoint B; a release whose checks fail is listed as failing, with the run.
+   listing it in Checkpoint B; a release whose checks fail goes in Checkpoint B's "Not waiting
+   on you" line, with the run.
    - After the user's yes, merge each with `--admin --match-head-commit <sha listed in Checkpoint B>`
      (the yes stands in for the approval; the required-checks step above still applies),
      dependent releases in order (an app that must ship before the server that requires it),
@@ -116,15 +118,15 @@ asks.
 7. **Few prompts.** Recommend auto mode at the start. Collect approvals and outward-facing
    actions into the two checkpoints. Items that wait on the user are labeled the moment they're
    known (rule 9), not saved for a checkpoint. Interrupt mid-run, with a push notification,
-   only when work is dramatically blocked or a held item blocks the run's own work. Log every permission prompt and denial (time, agent, command shape,
-   answer, scope idea) as it happens, in `permissions.md` in the scratchpad next to the run log;
+   only when work is dramatically blocked or a held item blocks the run's own work. Log every permission
+   prompt and denial (time, agent, command shape, answer, scope idea) as it happens, in `permissions.md` in the scratchpad next to the run log;
    subagents can't see the prompts they trigger, so ask the agent what it ran. Record a
    command's shape with any secret value redacted, never the value.
 8. **Issue hygiene as you go.** Assign issues the way the repo already does (check
    `gh issue list -R <owner>/<repo> --json number,assignees`; `gh issue edit <n> -R <owner>/<repo> --add-assignee @me` for issues you take), apply
    existing labels (`gh label list -R <owner>/<repo>`), set milestones per phase, comment progress and link the
    PR, and edit the issue body when scope changes. Close a duplicate only if the user opened it
-   or this run did; otherwise comment the link and list it in Checkpoint B. Every issue the
+   or this run did; otherwise comment the link and list it in Checkpoint B's "Not waiting on you" line. Every issue the
    run files (from notes or mid-run) and every issue a worker takes that has none, in an
    `unstable-studios` repo without the `client-work` topic (the board's repos; see
    rule 9), gets one priority label, which the tracker copies to the board's Priority
@@ -134,30 +136,32 @@ asks.
    `infra/tracker/setup.sh` creates the labels in every board repo; in a repo that lacks
    them, skip the priority and note it in the issue's progress comment rather than creating them.
 
-9. **Label what waits on the user at once.** The moment the orchestrator knows an item waits
-   on the user (a worker's held-item report, a PR held for a merge yes, a release PR ready, a
-   question), it labels it and comments; nothing waits for Checkpoint B.
-   - Which items: issues and PRs in an `unstable-studios` repo without the `client-work` topic.
-     The board doesn't cover other repos: don't label those; Checkpoint B lists them as "not
-     on the board".
+9. **Label what waits on the user at once.** From Checkpoint A on, the moment the orchestrator
+   knows an item waits on the user (a worker's held-item report, a PR held for a merge yes, a
+   question), it labels it and comments; nothing waits for Checkpoint B. Questions found before
+   Checkpoint A go into it as before (Phases 2 and 3).
+   - Which items: issues in an `unstable-studios` repo without the `client-work` topic. The
+     board doesn't cover other repos: don't label those; Checkpoint B lists them as "not on
+     the board". Release PRs are the exception: no issue, no label (rule 5).
    - Which label: `needs-input` when the user answers or decides (a question, a merge yes);
      `needs-action` when the user does something outside GitHub (Doppler, an account, a
      device, hand work, a run at the desk). An item with both goes under `needs-input`.
+   - Issues only: the tracker queues a run from a comment on an open labeled issue, never on a
+     PR. Both kinds for a held PR go on its linked issue (or a new one), and that issue gets the
+     label; the PR gets a comment linking to it. A held item with no issue gets one.
    - Comment once, what the user needs to do or decide, ending with `<!-- claude-code -->`
      (the marker keeps the tracker from taking it for the user's answer, even on an item that
      already has the label). For `needs-action`, the comment is a `- [ ]` checklist of exact
      names and values to set, never secret values. Then `gh issue edit <n> -R <owner>/<repo>
-     --add-label <label>`. A repo without the label gets it first: `gh label create <label>
-     -R <owner>/<repo> --color <c> --description "<d>"`, with the color and description read
-     from echo-core's.
-   - Questions go on issues. The tracker starts a Claude run when the user comments on an
-     open labeled issue, never on a PR. A held PR that waits on an answer rather than a merge
-     yes gets its question on its linked issue (or a new one), and that issue is labeled too.
-     A held item with no issue gets one.
+     --add-label <label>`.
+   - A repo without the label gets it first: `gh label create <label> -R <owner>/<repo>
+     --color <c> --description "<d>"`. `needs-action`: color `5319E7`, description "Waiting on
+     Mike to do something outside GitHub". `needs-input`: read both from echo-core's.
    - Push-notify only when the item blocks the run's own work (rule 7).
-   - After the run, check each held item on GitHub before acting on it: if the user answered
-     or commented there, a Claude run owns it. When the orchestrator settles one itself, it
-     removes the label.
+   - Before acting on a held item at any point in the run (re-planning, a later batch, handing
+     it back to a worker, removing its label), check it on GitHub: if the user commented
+     there, a Claude run owns it. Drop it from the plan and leave the label to that run. When
+     the orchestrator settles one itself, it removes the label.
 
 ## Phase 0 — Preflight (one pass, no work yet)
 
@@ -228,8 +232,8 @@ the issue URL (never delete a note), and run without asking again.
   SendMessage, after evaluation (see Budget and oversight).
 - Workers never merge and never touch release PRs. They return what the worker brief's last
   paragraph lists. Items held for the user come first in each report; the orchestrator labels
-  them at once (rule 9) before evaluating the rest; record their host clones (made by the run or already there) and
-  checked-out branches in the run log for wrap-up.
+  them at once (rule 9) before evaluating the rest. Record the workers' host clones (made by the
+  run or already there) and checked-out branches in the run log for wrap-up.
 - The orchestrator runs the review (rule 3) and the merge gate (rule 4) for every PR, bottom of
   the stack first, and hands fix-ups and post-merge rebases back to the worker that owns the
   repo (SendMessage to its agent ID).
@@ -247,6 +251,8 @@ One message, push-notified, as a short list; no recap of what the issue comments
   register checks, are under Needs input as merge yeses.
 - Anything not on the board (outside the org or `client-work`), each with what the user needs
   to do.
+- Not waiting on you, links only: PRs left open or as draft (why), failing releases (run),
+  duplicates left open, blockers added to `~/src/blockers.md` and process-fix issues filed.
 
 Then remove the run's worktrees (from the run log) and merged branches. On the hosts, remove
 the clones the run made, except those held PRs still need, and put clones that were
@@ -265,7 +271,7 @@ The orchestrator manages the workers; it doesn't just collect their output.
 - Concurrent workers [3].
 - Issues per batch [3]. A worker reports after each batch, which is the natural evaluation point.
 - Fix/review rounds per PR [2, plus a third when every blocking finding left is small and has a
-  named fix]. After that, comment the state on the PR, convert it to draft and stop that PR.
+  named fix]. After that, comment the state on the PR, convert it to draft and stop that PR (listed in Checkpoint B's "Not waiting on you" line).
 - Wall-clock for the run [none]. If the user sets one, stop handing out batches when 80% has
   passed and go to wrap-up.
 

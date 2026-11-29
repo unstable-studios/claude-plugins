@@ -1,6 +1,6 @@
 ---
 name: conventions
-description: Unstable Studios working conventions (US English, UI and deck copy, deliverable formats, live docs, no backwards compatibility, doc updates, remote hosts, warnings, issues and priority labels, branches, commits and PRs). The unst plugin's SessionStart hook adds them to every session; read this if they're missing from context.
+description: Unstable Studios working conventions (US English, UI and deck copy, deliverable formats, live docs, no backwards compatibility, doc updates, remote hosts, warnings, issues, priority labels and items waiting on Mike, branches, commits and PRs). The unst plugin's SessionStart hook adds them to every session; read this if they're missing from context.
 user-invocable: false
 ---
 
@@ -24,6 +24,7 @@ These apply in every project. A project's own CLAUDE.md takes precedence.
 - Remote hosts: reuse one SSH connection (ControlMaster) and poll no faster than every 15–20 s; some hosts rate-limit port 22.
 - Plan multi-step work as GitHub issues (one per step, a milestone per phase); PRs say `Closes #N`.
 - Give each issue you file in an `unstable-studios` repo one priority label (`priority: urgent`, `high`, `medium` or `low`); the org board's Priority field follows it. Not in repos with the `client-work` topic or outside the org, and skip it if the repo doesn't have the labels yet.
+- Anything that waits on Mike in an `unstable-studios` repo without the `client-work` topic gets, as soon as it's known, a label and one comment saying exactly what to do, ending with the `<!-- claude-code -->` marker line: `needs-action` for what he does outside GitHub (a `- [ ]` checklist of exact names and values, never secret values), `needs-input` for what he answers or decides. Push-notify only when it blocks the session's own work. A session that settles one itself removes the label.
 
 ## Git and PRs
 

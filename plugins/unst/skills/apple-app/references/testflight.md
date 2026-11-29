@@ -30,6 +30,9 @@ tag-triggered workflow or an upload script in the app repo.
   limited to `main`, so pull requests can't read it. Use that token,
   not `GITHUB_TOKEN`: CI then runs on the release PR, and the repository
   needs no "Allow GitHub Actions to create pull requests" setting.
+  Create the `release` environment with its `main` branch rule before
+  adding the key: GitHub creates a missing environment on first use with
+  no protection rules.
 - Merging the release PR tags `vX.Y.Z` and cuts a GitHub Release. A
   second job, chained off `release_created`, calls the shared
   `publish-testflight.yml` with the project, the scheme, the version and

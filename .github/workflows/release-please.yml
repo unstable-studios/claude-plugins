@@ -9,12 +9,17 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# The called job uses the release app's token, not GITHUB_TOKEN.
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   release-please:
     uses: unstable-studios/.github/.github/workflows/release-please.yml@main
-    secrets:
-      GH_PAT_RELEASEPLEASE: ${{ secrets.GH_PAT_RELEASEPLEASE }}
+    with:
+      # The release app's key is only in the environment `release`, which only
+      # main can use, so pull requests can't mint a token that pushes tags.
+      environment: release
+      # Never fall back to the org PAT, which pull requests could read.
+      require-app: true
+    secrets: inherit

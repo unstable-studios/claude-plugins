@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/unstable-studios/claude-plugins/compare/v0.1.2...v0.1.3) (2026-11-29)
+
+
+### Features
+
+* label what waits on Mike as soon as it's known ([#12](https://github.com/unstable-studios/claude-plugins/issues/12)) ([71eeab1](https://github.com/unstable-studios/claude-plugins/commit/71eeab1251faec46ee38d30ae59b721c89febc06))
+
 ## [0.1.2](https://github.com/unstable-studios/claude-plugins/compare/v0.1.1...v0.1.2) (2026-11-28)
 
 

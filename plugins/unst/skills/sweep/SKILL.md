@@ -132,7 +132,7 @@ asks.
    the current milestone, or a blocker), `priority: medium` (wanted, no date) or
    `priority: low` (nice to have). Never change a priority someone else set. echo-core's
    `infra/tracker/setup.sh` creates the labels in every board repo; in a repo that lacks
-   them, skip the priority and say so in Checkpoint B rather than creating them.
+   them, skip the priority and note it in the issue's progress comment rather than creating them.
 
 9. **Label what waits on the user at once.** The moment the orchestrator knows an item waits
    on the user (a worker's held-item report, a PR held for a merge yes, a release PR ready, a

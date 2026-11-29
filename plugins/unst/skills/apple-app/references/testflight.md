@@ -23,9 +23,12 @@ shared workflows in `unstable-studios/.github`. Don't write a
 tag-triggered workflow or an upload script in the app repo.
 
 - `release.yml` runs on each push to `main`. Its first job calls the
-  shared `release-please.yml` with the org secret `GH_PAT_RELEASEPLEASE`,
-  which opens or updates a release PR. Use that token, not
-  `GITHUB_TOKEN`: CI then runs on the release PR, and the repository
+  shared `release-please.yml` with `environment: release`,
+  `require-app: true` and `secrets: inherit`, which opens or updates a
+  release PR with the release app's token. Its key
+  (`RELEASE_APP_PRIVATE_KEY`) is only in the environment `release`,
+  limited to `main`, so pull requests can't read it. Use that token,
+  not `GITHUB_TOKEN`: CI then runs on the release PR, and the repository
   needs no "Allow GitHub Actions to create pull requests" setting.
 - Merging the release PR tags `vX.Y.Z` and cuts a GitHub Release. A
   second job, chained off `release_created`, calls the shared

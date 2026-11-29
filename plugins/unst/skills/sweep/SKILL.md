@@ -88,8 +88,13 @@ asks.
    only from issues); list them under Needs input in Checkpoint B with what merging each one does (deploys, Terraform applies, package
    publishes, TestFlight uploads, and whether each would run now or be refused by a budget or
    account) and whether a breaking
-   change has callers in other repos that aren't ready. Merge only on the user's yes, given in chat or as the user's comment on the release PR;
-   check each release PR's thread before Checkpoint B and at every evaluation.
+   change has callers in other repos that aren't ready. Merge only on the user's yes, given in chat or as a comment on the release PR; check each
+   release PR's thread before Checkpoint B and at every evaluation. A PR comment counts only
+   when it (a) doesn't end with the `<!-- claude-code -->` marker (`gh` posts as the user, so
+   Claude's own comments look like theirs), (b) was created after the head commit's committed
+   date (the last entry of `gh pr view <n> -R <owner>/<repo> --json commits`; a comment older
+   than that date is about an earlier head), and (c) says yes explicitly. Merge on the head
+   that yes covered; if the head moved after it, ask again (chat or Checkpoint B).
    A release PR opened by the release-please bot often has its CI run held as
    `action_required`. The orchestrator re-runs it (`gh run rerun <id> -R <owner>/<repo>`, with the id from `gh run
    list -R <owner>/<repo> --branch <head-branch> -s action_required --json databaseId,headSha`,
@@ -97,7 +102,8 @@ asks.
    endpoint is for fork PRs only) and confirms its checks pass (rule 4's check steps) before
    listing it in Checkpoint B; a release whose checks fail goes in Checkpoint B's "Not waiting
    on you" line, with the run.
-   - After the user's yes, merge each with `--admin --match-head-commit <sha listed in Checkpoint B>`
+   - After the user's yes, merge each with `--admin --match-head-commit <sha the yes covered:
+     the one listed in Checkpoint B, or the head a qualifying PR comment followed>`
      (the yes stands in for the approval; the required-checks step above still applies),
      dependent releases in order (an app that must ship before the server that requires it),
      and watch each deploy or upload with `gh run watch <id> -R <owner>/<repo>`.

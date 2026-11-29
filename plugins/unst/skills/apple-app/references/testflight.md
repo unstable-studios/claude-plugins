@@ -23,8 +23,8 @@ shared workflows in `unstable-studios/.github`. Don't write a
 tag-triggered workflow or an upload script in the app repo.
 
 - `release.yml` runs on each push to `main`. Its first job calls the
-  shared `release-please.yml` with `environment: release`,
-  `require-app: true` and `secrets: inherit`, which opens or updates a
+  shared `release-please.yml` with `environment: release` and
+  `secrets: inherit`, which opens or updates a
   release PR with the release app's token. Its key
   (`RELEASE_APP_PRIVATE_KEY`) is only in the environment `release`,
   limited to `main`, so pull requests can't read it. Use that token,

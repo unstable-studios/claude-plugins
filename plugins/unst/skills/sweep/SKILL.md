@@ -84,7 +84,7 @@ asks.
      one (rule 3); when it's the same change, record that and the new head in the PR comment and
      merge on the new head.
 5. **Release-please PRs.** Leave them to release-please. No review and no edits; the orchestrator only
-   re-runs held CI (below) and, in Checkpoint B, comments on them and adds `needs-input`. List them
+   re-runs held CI (below) and, once checks pass, labels and comments on them (rule 9). List them
    in Checkpoint B with what merging each one does (deploys, Terraform applies, package
    publishes, TestFlight uploads, and whether each would run now or be refused by a budget or
    account) and whether a breaking
@@ -113,9 +113,10 @@ asks.
    can hang in D state and stall the reboot. After a host restart, check its CI runners pick up
    jobs; if ARC's listener gets none, delete its pod (`ssh echo-turbine 'sudo k3s kubectl delete pod -n
    arc-systems -l actions.github.com/scale-set-name=echo-turbine'`).
-7. **Few prompts.** Recommend auto mode at the start. Collect every decision and outward-facing
-   action that needs the user into the two checkpoints. Interrupt mid-run only when work is
-   dramatically blocked. Log every permission prompt and denial (time, agent, command shape,
+7. **Few prompts.** Recommend auto mode at the start. Collect approvals and outward-facing
+   actions into the two checkpoints. Items that wait on the user are labeled the moment they're
+   known (rule 9), not saved for a checkpoint. Interrupt mid-run, with a push notification,
+   only when work is dramatically blocked or a held item blocks the run's own work. Log every permission prompt and denial (time, agent, command shape,
    answer, scope idea) as it happens, in `permissions.md` in the scratchpad next to the run log;
    subagents can't see the prompts they trigger, so ask the agent what it ran. Record a
    command's shape with any secret value redacted, never the value.
@@ -126,12 +127,37 @@ asks.
    or this run did; otherwise comment the link and list it in Checkpoint B. Every issue the
    run files (from notes or mid-run) and every issue a worker takes that has none, in an
    `unstable-studios` repo without the `client-work` topic (the board's repos; see
-   Checkpoint B), gets one priority label, which the tracker copies to the board's Priority
+   rule 9), gets one priority label, which the tracker copies to the board's Priority
    field: `priority: urgent` (broken now, or a deadline inside a week), `priority: high` (in
    the current milestone, or a blocker), `priority: medium` (wanted, no date) or
    `priority: low` (nice to have). Never change a priority someone else set. echo-core's
    `infra/tracker/setup.sh` creates the labels in every board repo; in a repo that lacks
    them, skip the priority and say so in Checkpoint B rather than creating them.
+
+9. **Label what waits on the user at once.** The moment the orchestrator knows an item waits
+   on the user (a worker's held-item report, a PR held for a merge yes, a release PR ready, a
+   question), it labels it and comments; nothing waits for Checkpoint B.
+   - Which items: issues and PRs in an `unstable-studios` repo without the `client-work` topic.
+     The board doesn't cover other repos: don't label those; Checkpoint B lists them as "not
+     on the board".
+   - Which label: `needs-input` when the user answers or decides (a question, a merge yes);
+     `needs-action` when the user does something outside GitHub (Doppler, an account, a
+     device, hand work, a run at the desk). An item with both goes under `needs-input`.
+   - Comment once, what the user needs to do or decide, ending with `<!-- claude-code -->`
+     (the marker keeps the tracker from taking it for the user's answer, even on an item that
+     already has the label). For `needs-action`, the comment is a `- [ ]` checklist of exact
+     names and values to set, never secret values. Then `gh issue edit <n> -R <owner>/<repo>
+     --add-label <label>`. A repo without the label gets it first: `gh label create <label>
+     -R <owner>/<repo> --color <c> --description "<d>"`, with the color and description read
+     from echo-core's.
+   - Questions go on issues. The tracker starts a Claude run when the user comments on an
+     open labeled issue, never on a PR. A held PR that waits on an answer rather than a merge
+     yes gets its question on its linked issue (or a new one), and that issue is labeled too.
+     A held item with no issue gets one.
+   - Push-notify only when the item blocks the run's own work (rule 7).
+   - After the run, check each held item on GitHub before acting on it: if the user answered
+     or commented there, a Claude run owns it. When the orchestrator settles one itself, it
+     removes the label.
 
 ## Phase 0 — Preflight (one pass, no work yet)
 
@@ -179,8 +205,8 @@ the repo's known pitfalls (from recent review comments) up front.
 
 One message, push-notified:
 - The plan per repo and the draft issues from notes, each with its proposed priority.
-- New labels or milestones the run will create, including `needs-input` in run repos that
-  lack it (Checkpoint B labels held items).
+- New labels or milestones the run will create, including `needs-input` and `needs-action` in
+  run repos that lack them (rule 9).
 - The run's limits (see Budget and oversight).
 - **Merge approval**: a yes/no on merging the run's PRs through the merge gate.
 - **Bot PRs**: each open Renovate PR with its checks and a one-line read of its risk; the user
@@ -201,7 +227,8 @@ the issue URL (never delete a note), and run without asking again.
   of at most the batch limit, and the stack plan. Later batches go to the same worker by
   SendMessage, after evaluation (see Budget and oversight).
 - Workers never merge and never touch release PRs. They return what the worker brief's last
-  paragraph lists; record their host clones (made by the run or already there) and
+  paragraph lists. Items held for the user come first in each report; the orchestrator labels
+  them at once (rule 9) before evaluating the rest; record their host clones (made by the run or already there) and
   checked-out branches in the run log for wrap-up.
 - The orchestrator runs the review (rule 3) and the merge gate (rule 4) for every PR, bottom of
   the stack first, and hands fix-ups and post-merge rebases back to the worker that owns the
@@ -213,32 +240,13 @@ the issue URL (never delete a note), and run without asking again.
 
 ### Checkpoint B
 
-One message, push-notified:
-- Per repo: merged PRs (with issues closed), open PRs and why, issues filed from notes.
-- Release-please PRs ready, with versions; ask once whether to merge them.
-- Review-clear PRs that can't register checks; ask once whether to merge them.
-- Blockers added to `~/src/blockers.md`, issues filed for process fixes, duplicates left open.
-- Anything held for the user, grouped by what they need to do.
-
-Before sending it, put every held item on the org board's Needs input column, so nothing
-waiting on the user lives only in this message:
-- Which items: each held issue or PR (release PRs, PRs held for a merge yes or a user action,
-  questions, issues whose last step is the user's) in an `unstable-studios` repo without the
-  `client-work` topic. The board doesn't cover repos outside the org or client-work repos:
-  don't label those, and mark them "not on the board" in the message.
-- Questions go on issues. The tracker starts a Claude run when the user comments on an open
-  `needs-input` issue, never on a PR. A held PR that waits on an answer rather than a merge
-  yes gets its question on its linked issue (or a new one), and that issue is labeled too.
-  A held item with no issue gets one.
-- On each, comment what the user needs to do or decide, ending with `<!-- claude-code -->`
-  (the marker keeps the tracker from taking it for the user's answer, even on an item that
-  already has the label), then add the label: `gh issue edit <n> -R <owner>/<repo>
-  --add-label needs-input`. A repo without the label gets it first: `gh label create
-  needs-input -R <owner>/<repo> --color <c> --description "<d>"`, with the color and
-  description read from echo-core's.
-- After Checkpoint B, check each held item on GitHub before acting on it: if the user
-  answered there, a Claude run owns it. When the orchestrator settles one itself, it removes
-  the label.
+One message, push-notified, as a short list; no recap of what the issue comments already say:
+- Merged PRs (with issues closed).
+- Links to the items waiting on the user, grouped Needs input / Your move (rule 9). Release-please PRs
+  ready, with versions and what merging each does (rule 5), and review-clear PRs that can't
+  register checks, are under Needs input as merge yeses.
+- Anything not on the board (outside the org or `client-work`), each with what the user needs
+  to do.
 
 Then remove the run's worktrees (from the run log) and merged branches. On the hosts, remove
 the clones the run made, except those held PRs still need, and put clones that were
@@ -309,7 +317,8 @@ downgrading the reviewer.
 
 Send a push notification (PushNotification; load it with ToolSearch if deferred) when:
 - Checkpoint A or B is waiting on the user.
-- Work is dramatically blocked and needs the user mid-run.
+- Work is dramatically blocked, or an item held for the user blocks the run's own work (a
+  held item that blocks nothing is labeled and commented, not notified).
 - The run stops early (limit hit, runaway stopped, wall-clock reached).
 
-One line each: what happened and what's needed. No notification for routine merges.
+One line each: what happened and what's needed. No notification for routine merges or held items that block nothing.

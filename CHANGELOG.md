@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4](https://github.com/unstable-studios/claude-plugins/compare/v0.1.3...v0.1.4) (2026-11-29)
+
+
+### CI/CD
+
+* **release:** mint the release token from the release app ([#14](https://github.com/unstable-studios/claude-plugins/issues/14)) ([ea52b2c](https://github.com/unstable-studios/claude-plugins/commit/ea52b2c9dae0cd7c07914efaf5d66787c7a8d37b))
+
 ## [0.1.3](https://github.com/unstable-studios/claude-plugins/compare/v0.1.2...v0.1.3) (2026-11-29)
 
 

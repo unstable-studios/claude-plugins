@@ -10,7 +10,7 @@ disable-model-invocation: true
 Run it as `/unst:sweep tabstash tabstash-apple spoolbook`. Repos come from `$ARGUMENTS`; if empty,
 ask which repos (one question, nothing else). Merging the PRs this run opens is approved only by
 the user's yes to the merge item in Checkpoint A. Bot PRs merge only on their own yes in
-Checkpoint A's bot-PR item, and release PRs only on their own yes, given in chat or as the user's comment on the release PR.
+Checkpoint A's bot-PR item, and release PRs only on their own yes, given in chat or at Checkpoint B.
 
 Works from the CLI and the desktop app: it uses the Agent tool, SendMessage, TaskStop,
 PushNotification, ToolSearch, the Rabbithole MCP, `gh`, and `get_usage` where the app has it. In the app, a long repo may instead go to its own session if the user
@@ -88,13 +88,8 @@ asks.
    only from issues); list them under Needs input in Checkpoint B with what merging each one does (deploys, Terraform applies, package
    publishes, TestFlight uploads, and whether each would run now or be refused by a budget or
    account) and whether a breaking
-   change has callers in other repos that aren't ready. Merge only on the user's yes, given in chat or as a comment on the release PR; check each
-   release PR's thread before Checkpoint B and at every evaluation. A PR comment counts only
-   when it (a) doesn't end with the `<!-- claude-code -->` marker (`gh` posts as the user, so
-   Claude's own comments look like theirs), (b) was created after the head commit's committed
-   date (the last entry of `gh pr view <n> -R <owner>/<repo> --json commits`; a comment older
-   than that date is about an earlier head), and (c) says yes explicitly. Merge on the head
-   that yes covered; if the head moved after it, ask again (chat or Checkpoint B).
+   change has callers in other repos that aren't ready. Merge only on the user's yes, given in chat or at Checkpoint B against the listed
+   SHA; a comment on the release PR is not a yes. If the head moved after the yes, ask again.
    A release PR opened by the release-please bot often has its CI run held as
    `action_required`. The orchestrator re-runs it (`gh run rerun <id> -R <owner>/<repo>`, with the id from `gh run
    list -R <owner>/<repo> --branch <head-branch> -s action_required --json databaseId,headSha`,
@@ -102,8 +97,8 @@ asks.
    endpoint is for fork PRs only) and confirms its checks pass (rule 4's check steps) before
    listing it in Checkpoint B; a release whose checks fail goes in Checkpoint B's "Not waiting
    on you" line, with the run.
-   - After the user's yes, merge each with `--admin --match-head-commit <sha the yes covered:
-     the one listed in Checkpoint B, or the head a qualifying PR comment followed>`
+   - After the user's yes, merge each with `--admin --match-head-commit <sha listed in Checkpoint B, or
+     named in chat>`
      (the yes stands in for the approval; the required-checks step above still applies),
      dependent releases in order (an app that must ship before the server that requires it),
      and watch each deploy or upload with `gh run watch <id> -R <owner>/<repo>`.

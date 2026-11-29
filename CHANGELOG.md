@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/unstable-studios/claude-plugins/compare/v0.1.4...v0.1.5) (2026-11-29)
+
+
+### CI/CD
+
+* **release:** stop passing require-app ([#16](https://github.com/unstable-studios/claude-plugins/issues/16)) ([153dc4e](https://github.com/unstable-studios/claude-plugins/commit/153dc4e187105b98ae730717bf5c2b6901873a3c))
+
 ## [0.1.4](https://github.com/unstable-studios/claude-plugins/compare/v0.1.3...v0.1.4) (2026-11-29)
 
 

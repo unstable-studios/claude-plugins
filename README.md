@@ -85,9 +85,15 @@ Store it with the installed plugin's copy of the script:
 
 ```bash
 unst="$(ls -td ~/.claude/plugins/cache/unstable-studios/unst/*/ | head -1)"
-"$unst/scripts/cf-mcp-headers" --store-token     # reads 1Password
+"$unst/scripts/cf-mcp-headers" --store-token     # reads Doppler
 "$unst/scripts/cf-mcp-headers" --store-token -   # reads the token on stdin
 ```
+
+`--store-token` reads `CF_MCP_TOKEN` from Doppler project `dotfiles`, config `base` (set
+`CF_MCP_DOPPLER_CONFIG` for another), running `doppler` from `$HOME` so a token scoped to `~` or
+`/` applies. The token goes to the Keychain or the file on stdin, never on a command line. With
+the Doppler CLI missing or signed out, or the key missing from the config, it stops and says
+what to run. A machine without Doppler (a build host over SSH) takes the token on stdin.
 
 On a machine with no token, the helper fails and the static `Bearer missing` header is sent:
 the server refuses it, the connection fails, and Claude Code doesn't fall back to an OAuth

@@ -77,12 +77,53 @@ in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "(cd $T/main && git status); g
 check "guard: cd inside ( ) stays there" "$RC:$OUT" "0:"
 in_dir "$T/main" hook guard-main-branch.sh "$(cmd "(cd $T/feat && git status); git commit -m x")"
 check "guard: back on main after ( )" "$(decision)" ask
-# Words that only look like git commands.
-for c in 'echo "git commit -m x"' 'git log --grep commit' "printf '%s' 'git push'" 'git status # then git commit' \
-  "$(printf 'cat <<EOF\ngit commit -m x\nEOF')" "$(printf 'cat <<-"END"\n\tgit push\n\tEND\necho done')"; do
-  in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$c")"
+# Words that only look like git commands: not read as commits (run from a branch, naming main).
+for c in "echo \"git -C $T/main commit -m x\"" "git log --grep 'git -C $T/main commit'" "printf '%s' 'git -C $T/main push'" \
+  "git status # then git -C $T/main commit" \
+  "$(printf 'cat <<EOF\ngit -C %s/main commit -m x\nEOF' "$T")" "$(printf 'cat <<-"END"\n\tgit -C %s/main push\n\tEND\necho done' "$T")"; do
+  in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$c")"
   check "guard: not a commit: $c" "$RC:$OUT" "0:"
 done
+for c in 'echo "git commit -m x"' 'git log --grep commit' "printf '%s' 'git push'"; do
+  in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$c")"
+  check "guard: quoted text on main is silent: $c" "$RC:$OUT" "0:"
+done
+# The old pattern matches but no commit was parsed: falls back to the working directory.
+for c in 'git status # then git commit' "$(printf 'cat <<EOF\ngit commit -m x\nEOF')"; do
+  in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$c")"
+  check "guard: old pattern on main still asks: $c" "$(decision)" ask
+  in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$c")"
+  check "guard: old pattern on a branch is silent: $c" "$RC:$OUT" "0:"
+done
+# Quoting or escaping the words doesn't get past the guard.
+for c in 'g""it commit -m x' "'git' commit -m x" 'git co\mmit -m x' 'g\it "push"'; do
+  in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$c")"
+  check "guard: quoted words still ask: $c" "$(decision)" ask
+done
+# git commit or push behind a command it doesn't know asks, even from a branch.
+for c in 'xargs git commit -m x' 'timeout 5 git push' "find . -name x -exec git -C $T/feat commit \\;"; do
+  in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$c")"
+  check "guard: unknown wrapper asks: $c" "$(decision)" ask
+done
+# A directory an earlier command may create asks; one that's missing with nothing before it doesn't.
+for c in "mkdir -p $T/new && git -C $T/new commit -m x" "git clone -q $T/main $T/new2 && cd $T/new2 && git push"; do
+  in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$c")"
+  check "guard: a directory made earlier asks: $c" "$(decision)" ask
+done
+# Nesting deeper than it reads asks.
+deep='git -C . commit -m x'; for _ in $(seq 1 55); do deep="echo \$($deep)"; done
+in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$deep")"
+check "guard: nesting past the cap asks" "$(decision)" ask
+# A long command (a commit message in a here-document) stays well within the hook's timeout.
+body=$(for i in $(seq 1 200); do echo "- line $i: commit and push the git change, \"quoted\" (with parens) and \$vars"; done)
+long=$(printf 'git commit -F - <<'"'"'EOF'"'"'\n%s\nEOF\ngh pr create --body "%s"' "$body" "$body")
+start=$(date +%s)
+in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$long")"
+check "guard: long command on a branch is silent" "$RC:$OUT" "0:"
+secs=$(( $(date +%s) - start ))
+if [ "$secs" -le 2 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL guard: long command took ${secs}s"; fi
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$long")"
+check "guard: long command on main asks" "$(decision)" ask
 # After a here-document, commands are read again.
 in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$(printf 'cat > f <<EOF\nx\nEOF\ngit commit -m x')")"
 check "guard: commit after a here-document asks" "$(decision)" ask

@@ -30,6 +30,14 @@
 set -euo pipefail
 LC_ALL=C   # byte-wise string handling: much faster on long commands, and paths are bytes
 TAB=$'\t'
+# Spans for `span`: bash 3.2's ${x%%pattern*} is quadratic on long strings, its regex isn't.
+RE_SQ="^[^']*"                      # up to a single quote
+RE_DQ='^[^"\\$`]*'                 # up to ", \, $ or a backtick
+RE_DQSKIP='^[^"\\]*'               # up to " or \
+RE_WORD='^[^[:space:]'"'"'"\\$`;|&()<>]*'   # up to anything that ends a plain word
+RE_LINE=$'^[^\n]*'                  # up to a newline
+# span <text> <regex>: sets part to the text's longest prefix matching the regex.
+span() { if [[ $1 =~ $2 ]]; then part=${BASH_REMATCH[0]}; else part=""; fi; }
 
 IFS= read -r -d '' input || true
 command=$(jq -r '.tool_input.command // ""' <<<"$input" 2>/dev/null) || exit 0
@@ -80,12 +88,12 @@ tokenize() {
     local line cmp
     rest=${s:i+1}; i=$((i + 1))
     while :; do
-      line=${rest%%$'\n'*}
+      span "$rest" "$RE_LINE"; line=$part
       cmp=$line
       if (( hdstrip )); then cmp=${cmp#"${cmp%%[!$TAB]*}"}; fi
       if [[ "$cmp" == "$hd" ]]; then i=$((i + ${#line})); break; fi
-      if [[ "$rest" != *$'\n'* ]]; then i=$n; break; fi
-      i=$((i + ${#line} + 1)); rest=${rest#*$'\n'}
+      if (( ${#line} == ${#rest} )); then i=$n; break; fi
+      i=$((i + ${#line} + 1)); rest=${rest:${#line}+1}
     done
     hd=""
   }
@@ -96,7 +104,7 @@ tokenize() {
       case "${s:i:1}" in
         "(") depth=$((depth + 1)) ;;
         ")") depth=$((depth - 1)); if (( depth == 0 )); then return 0; fi ;;
-        "'") rest=${s:i+1}; part=${rest%%\'*}; i=$((i + 1 + ${#part})) ;;
+        "'") span "${s:i+1}" "$RE_SQ"; i=$((i + 1 + ${#part})) ;;
         "\\") i=$((i + 1)) ;;
       esac
       i=$((i + 1))
@@ -126,12 +134,12 @@ tokenize() {
         case "${s:i:1}" in
           "(") depth=$((depth + 1)) ;;
           ")") depth=$((depth - 1)); if (( depth == 0 )); then break; fi ;;
-          "'") rest=${s:i+1}; part=${rest%%\'*}; i=$((i + 1 + ${#part})) ;;
+          "'") span "${s:i+1}" "$RE_SQ"; i=$((i + 1 + ${#part})) ;;
           '"')
             i=$((i + 1))
             while (( i < n )) && [[ "${s:i:1}" != '"' ]]; do
               if [[ "${s:i:1}" == "\\" ]]; then i=$((i + 2)); continue; fi
-              rest=${s:i}; part=${rest%%[\"\\]*}; i=$((i + ${#part}))
+              span "${s:i}" "$RE_DQSKIP"; i=$((i + ${#part}))
             done ;;
           "\\") i=$((i + 1)) ;;
           "<") if [[ "${s:i:3}" != "<<<" && "${s:i:2}" == "<<" ]]; then i=$((i + 2)); read_delim; continue; fi ;;
@@ -152,8 +160,8 @@ tokenize() {
       $'\n') emit_op ";"; if [[ -n "$hd" ]]; then skip_body; fi ;;
       '#')
         if (( inword )); then w+=$c
-        else rest=${s:i}; part=${rest%%$'\n'*}; i=$((i + ${#part})); continue; fi ;;
-      "'") inword=1; rest=${s:i+1}; part=${rest%%\'*}; w+=$part; i=$((i + 1 + ${#part})) ;;
+        else span "${s:i}" "$RE_LINE"; i=$((i + ${#part})); continue; fi ;;
+      "'") inword=1; span "${s:i+1}" "$RE_SQ"; w+=$part; i=$((i + 1 + ${#part})) ;;
       '"')
         inword=1; i=$((i + 1))
         while (( i < n )); do
@@ -167,7 +175,7 @@ tokenize() {
               esac ;;
             '$') if [[ "${s:i+1:1}" == "(" ]]; then take_sub; else w+='$'; fi; i=$((i + 1)) ;;
             '`') take_sub; i=$((i + 1)) ;;
-            *) rest=${s:i}; part=${rest%%[\"\\\$\`]*}; w+=$part; i=$((i + ${#part})) ;;
+            *) span "${s:i}" "$RE_DQ"; w+=$part; i=$((i + ${#part})) ;;
           esac
         done ;;
       "\\")
@@ -219,7 +227,7 @@ tokenize() {
         fi ;;
       *)
         inword=1
-        rest=${s:i}; part=${rest%%[[:space:]\'\"\\\$\`\;\|\&\(\)\<\>]*}
+        span "${s:i}" "$RE_WORD"
         w+=$part; i=$((i + ${#part} - 1)) ;;
     esac
     i=$((i + 1))

@@ -35,6 +35,67 @@ in_dir "$T" hook guard-main-branch.sh "$(cmd 'git commit -m x')"
 check "guard: outside a repo is silent" "$RC:$OUT" "0:"
 in_dir "$T/main" hook guard-main-branch.sh 'not json'
 check "guard: bad input exits 0" "$RC" 0
+# Each form targets the repo named by @R@ (its folder name @N@) from the other repo: it must
+# ask when that repo is on main and stay silent when it's on a branch.
+decision() { jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$OUT" 2>/dev/null || echo "invalid: $OUT"; }
+forms=(
+  'git -C @R@ commit -m x'
+  '/usr/bin/git -C @R@ commit -m x'
+  'git --no-pager -C @R@ commit -m x'
+  'git -c user.name=t -p -C @R@ push origin HEAD'
+  'git -C @T@ -C @N@ commit -m x'
+  'git -C @T@ -C @N@/. -C ../@N@ push'
+  'git --git-dir=@R@/.git --work-tree=@R@ commit -m x'
+  'git --git-dir @R@/.git push'
+  'GIT_DIR=@R@/.git git commit -m x'
+  'env GIT_PAGER=cat git -C @R@ commit -m x'
+  'cd @R@ && git commit -m x'
+  'cd @T@; cd @N@; git push'
+  'cd @R@ || exit 1; git --no-pager push 2>&1 | tail -n 5'
+  '(cd @R@ && git commit -m x)'
+  'bash -c "cd @R@ && git commit -m x"'
+  'echo "$(git -C @R@ commit -m x)"'
+  'x=`git -C @R@ push`'
+  'cd @R@ && git add a && git commit -m "fix: x" && git push -u origin HEAD'
+)
+for f in "${forms[@]}"; do
+  for pair in main:feat feat:main; do
+    to=${pair%%:*} from=${pair#*:}
+    c=${f//@R@/$T/$to}; c=${c//@N@/$to}; c=${c//@T@/$T}
+    in_dir "$T/$from" hook guard-main-branch.sh "$(cmd "$c")"
+    if [ "$to" = main ]; then check "guard: asks for main: $f" "$RC:$(decision)" "0:ask"
+    else check "guard: silent for a branch: $f" "$RC:$OUT" "0:"; fi
+  done
+done
+# The tool's cwd from the hook input wins over the hook's own directory.
+in_dir "$T/feat" hook guard-main-branch.sh "$(jq -cn --arg d "$T/main" '{cwd: $d, tool_input: {command: "git commit -m x"}}')"
+check "guard: uses the input's cwd" "$(decision)" ask
+in_dir "$T/main" hook guard-main-branch.sh "$(jq -cn --arg d "$T/feat" '{cwd: $d, tool_input: {command: "git commit -m x"}}')"
+check "guard: input cwd on a branch is silent" "$RC:$OUT" "0:"
+# A subshell's cd doesn't move the commands after it.
+in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "(cd $T/main && git status); git commit -m x")"
+check "guard: cd inside ( ) stays there" "$RC:$OUT" "0:"
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd "(cd $T/feat && git status); git commit -m x")"
+check "guard: back on main after ( )" "$(decision)" ask
+# Words that only look like git commands.
+for c in 'echo "git commit -m x"' 'git log --grep commit' "printf '%s' 'git push'" 'git status # then git commit' \
+  "$(printf 'cat <<EOF\ngit commit -m x\nEOF')" "$(printf 'cat <<-"END"\n\tgit push\n\tEND\necho done')"; do
+  in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$c")"
+  check "guard: not a commit: $c" "$RC:$OUT" "0:"
+done
+# After a here-document, commands are read again.
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$(printf 'cat > f <<EOF\nx\nEOF\ngit commit -m x')")"
+check "guard: commit after a here-document asks" "$(decision)" ask
+# A target only the shell could work out asks.
+for c in 'git -C "$REPO" commit -m x' 'cd "$(mktemp -d)" && git commit -m x' 'cd - && git push' 'git -C ~nobody/x commit'; do
+  in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$c")"
+  check "guard: unknown target asks: $c" "$(decision)" ask
+done
+in_dir "$T/feat" hook guard-main-branch.sh "$(cmd 'git -C "$HOME/nowhere-at-all" status')"
+check "guard: unknown target but no commit is silent" "$RC:$OUT" "0:"
+# A missing directory: git itself fails, nothing to ask.
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd "git -C $T/missing commit -m x")"
+check "guard: missing directory is silent" "$RC:$OUT" "0:"
 
 # ---- nudge-speckit ----
 edit() { jq -cn --arg t "${2:-Edit}" --arg f "$1" '{tool_name: $t, tool_input: {file_path: $f}}'; }

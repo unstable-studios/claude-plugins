@@ -59,9 +59,10 @@ folder (`CLAUDE_PROJECT_DIR`), by resolved path, in org repos:
   the top of the work tree git finds) and without inherited `GIT_DIR`, `GIT_WORK_TREE` or `GIT_CONFIG_*`, so an empty
   `.git/` can't borrow an enclosing repo's origin.
 - `ruff`, `rustfmt`, `gofmt` and `shfmt` come from `PATH` and run on any edited file.
-- It runs synchronously, so a fixer has finished before Claude's next edit. Each fixer is killed
-  after `LINT_SECONDS` (default 8; the hook's timeout is 10). When a fixer changed the file, Claude
-  gets a note saying so.
+- It runs synchronously, so a fixer has finished before Claude's next edit. Each fixer runs in
+  its own process group, which is stopped after `LINT_SECONDS` (default 8; values outside 1 to 8 are clamped, and a non-number
+  means 8; the hook's timeout is 10): TERM, then KILL a second later. Claude gets a note when a
+  fixer changed the file or was stopped.
 
 All hooks that read their input with `jq` exit quietly when it's missing.
 

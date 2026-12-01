@@ -153,13 +153,34 @@ hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint"
 check "lint: a fix that changed the file is reported" "$RC:$(jq -r '.hookSpecificOutput.hookEventName + " " + .hookSpecificOutput.additionalContext' <<<"$OUT" 2>/dev/null)" \
   "0:PostToolUse post-edit-lint: eslint --fix changed $T/lint/a.ts after this edit, so the file on disk differs from the edit's result."
 contains "lint: the fix was applied before the hook returned" "$(cat "$T/lint/a.ts")" "// fixed"
-# A hung linter is killed after LINT_SECONDS.
-printf '#!/bin/sh\nexec sleep 30\n' > "$T/lint/node_modules/.bin/eslint"
-start=$(date +%s)
-hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" LINT_SECONDS=1
-secs=$(( $(date +%s) - start ))
-check "lint: a hung linter exits 0 quietly" "$RC:$OUT" "0:"
-if [ "$secs" -le 4 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL lint: a hung linter took ${secs}s"; fi
+# A hung linter is stopped after LINT_SECONDS, with everything it started: a wrapper (no exec)
+# whose child writes late, and one that ignores TERM (the KILL a second later).
+echo 'const a = 1' > "$T/lint/a.ts"
+stopped="post-edit-lint: eslint --fix was stopped after 1 s; $T/lint/a.ts was not linted."
+printf '#!/bin/sh
+( sleep 3; echo "// late" >> "%s/lint/a.ts" ) &
+wait
+' "$T" > "$T/stub-spawn"
+printf '#!/bin/sh
+trap "" TERM
+sleep 3
+echo "// late" >> "%s/lint/a.ts"
+' "$T" > "$T/stub-noterm"
+for stub in stub-spawn stub-noterm; do
+  cp "$T/$stub" "$T/lint/node_modules/.bin/eslint"; chmod +x "$T/lint/node_modules/.bin/eslint"
+  start=$(date +%s)
+  hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" LINT_SECONDS=1
+  secs=$(( $(date +%s) - start ))
+  check "lint: $stub is stopped and says so" "$RC:$(jq -r .hookSpecificOutput.additionalContext <<<"$OUT" 2>/dev/null)" "0:$stopped"
+  if [ "$secs" -le 4 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL lint: $stub took ${secs}s"; fi
+  sleep $(( 4 - secs > 0 ? 4 - secs : 0 ))   # past the late write (3 s) and LINT_SECONDS + 1
+  check "lint: $stub left the file alone" "$(cat "$T/lint/a.ts")" "const a = 1"
+done
+# LINT_SECONDS is clamped to 1-8: 0 means 1.
+cp "$T/stub-spawn" "$T/lint/node_modules/.bin/eslint"
+hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" LINT_SECONDS=0
+check "lint: LINT_SECONDS=0 is clamped to 1" "$(jq -r .hookSpecificOutput.additionalContext <<<"$OUT" 2>/dev/null)" "$stopped"
+sleep 3
 cp "$T/eslint-recording" "$T/lint/node_modules/.bin/eslint"
 echo 'const a = 1' > "$T/lint/a.ts"
 # A session started in a folder of repos (~/src): each repo lints with its own eslint.

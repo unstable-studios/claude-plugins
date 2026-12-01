@@ -2,22 +2,61 @@
 # PostToolUse hook: run linters after Edit/Write on supported file types.
 # Exits 0 always — linting is advisory, never blocks.
 # Runs synchronously (not async), so a fixer has finished before Claude's next edit and can't
-# rewrite the file under it; each fixer gets LINT_SECONDS (default 8, under the hook's
-# 10-second timeout) and is killed after that. When a fixer changed the file, Claude is told
-# (additionalContext), since the file on disk no longer matches its edit.
+# rewrite the file under it. Each fixer runs in its own process group (through perl's setpgrp,
+# on macOS and Linux) and gets LINT_SECONDS (1-8, default 8, under the hook's 10-second
+# timeout); then the whole group gets TERM, and KILL a second later, so a wrapper that spawns
+# the real fixer can't leave it running. If the hook itself is stopped, it kills the group on
+# the way out. Claude is told (additionalContext) when a fixer changed the file, since the file
+# on disk no longer matches its edit, or when a fixer was stopped.
 set -euo pipefail
 LINT_SECONDS=${LINT_SECONDS:-8}
+case "$LINT_SECONDS" in "" | *[!0-9]*) LINT_SECONDS=8 ;; esac
+LINT_SECONDS=$((10#$LINT_SECONDS))
+if (( LINT_SECONDS < 1 )); then LINT_SECONDS=1; fi
+if (( LINT_SECONDS > 8 )); then LINT_SECONDS=8; fi
 
-# limited <cmd...>: run cmd, killing it after LINT_SECONDS. No `timeout` on macOS by default.
+FIXER="" DOG="" MARK="" KILLED=0
+cleanup() {
+  if [[ -n "$FIXER" ]]; then kill -KILL -- "$FIXER" 2>/dev/null || true; fi
+  if [[ -n "$DOG" ]]; then kill -TERM "$DOG" 2>/dev/null || true; fi
+  if [[ -n "$MARK" ]]; then rm -f "$MARK"; fi
+}
+trap cleanup EXIT
+trap 'exit 143' TERM INT HUP
+
+# limited <cmd...>: run cmd in its own process group, killing the group after LINT_SECONDS
+# (there's no `timeout` on macOS). Sets KILLED=1 when it had to.
 limited() {
-  "$@" &
-  local pid=$!
-  ( sleep "$LINT_SECONDS"; kill -TERM "$pid" 2>/dev/null; sleep 1; kill -KILL "$pid" 2>/dev/null ) >/dev/null 2>&1 &
-  local dog=$!
+  local pid
+  KILLED=0
+  MARK=$(mktemp "${TMPDIR:-/tmp}/post-edit-lint.XXXXXX") || MARK=""
+  if command -v perl >/dev/null 2>&1; then
+    perl -e 'setpgrp(0, 0); exec @ARGV or exit 127' -- "$@" &
+    pid=$!; FIXER="-$pid"   # its own group: kill -- -pid reaches every process in it
+  else
+    "$@" &
+    pid=$!; FIXER="$pid"
+  fi
+  # The watchdog kills its own sleep when it's told to stop.
+  (
+    s=""
+    trap 'kill "$s" 2>/dev/null; exit 0' TERM
+    sleep "$LINT_SECONDS" & s=$!; wait "$s"
+    echo stopped > "$MARK"
+    kill -TERM -- "$FIXER" 2>/dev/null
+    sleep 1 & s=$!; wait "$s"
+    kill -KILL -- "$FIXER" 2>/dev/null
+  ) >/dev/null 2>&1 &
+  DOG=$!
   wait "$pid" 2>/dev/null || true
-  kill "$dog" 2>/dev/null || true
+  # Whatever the fixer left behind in its group goes too.
+  kill -KILL -- "$FIXER" 2>/dev/null || true
+  kill -TERM "$DOG" 2>/dev/null || true
   # Reap it with stderr closed: bash 3.2 otherwise prints "Terminated" into the hook's output.
-  wait "$dog" 2>/dev/null || true
+  wait "$DOG" 2>/dev/null || true
+  if [[ -n "$MARK" && -s "$MARK" ]]; then KILLED=1; fi
+  if [[ -n "$MARK" ]]; then rm -f "$MARK"; fi
+  FIXER="" DOG="" MARK=""
 }
 
 command -v jq >/dev/null 2>&1 || exit 0
@@ -117,8 +156,13 @@ case "$ext" in
 esac
 
 after=$(cksum <"$file" 2>/dev/null) || after=""
-if [[ -n "$fixer" && -n "$before" && "$after" != "$before" ]]; then
-  jq -cn --arg c "post-edit-lint: $fixer changed $file after this edit, so the file on disk differs from the edit's result." \
-    '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
+msg=""
+if [[ -n "$fixer" && "$KILLED" == 1 ]]; then
+  msg="post-edit-lint: $fixer was stopped after $LINT_SECONDS s; $file was not linted."
+elif [[ -n "$fixer" && -n "$before" && "$after" != "$before" ]]; then
+  msg="post-edit-lint: $fixer changed $file after this edit, so the file on disk differs from the edit's result."
+fi
+if [[ -n "$msg" ]]; then
+  jq -cn --arg c "$msg" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
 fi
 exit 0

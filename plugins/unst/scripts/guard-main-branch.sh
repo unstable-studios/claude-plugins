@@ -331,9 +331,9 @@ while (( q < ${#QUEUE_CMD[@]} && q < MAXQ )); do
 done
 if (( ${#QUEUE_CMD[@]} > MAXQ )); then ASK_UNKNOWN=1; fi   # more nesting than it reads
 
-# The old pattern matched but nothing was parsed as a commit or push: check the tool's
-# working directory, as the old guard did.
-if [[ -z "$FOUND" ]] && printf '%s\n' "$norm" | grep -qE '(^|[;&|(`]|[[:space:]])([^[:space:];&|()`]*/)?git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+(commit|push)([[:space:]]|$)'; then
+# The old pattern (on the raw text, as before) matched but nothing was parsed as a commit or
+# push: check the tool's working directory, as the old guard did.
+if [[ -z "$FOUND" ]] && printf '%s\n' "$command" | grep -qE '(^|[;&|(`]|[[:space:]])([^[:space:];&|()`]*/)?git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+(commit|push)([[:space:]]|$)'; then
   branch=$(cd "$start_dir" 2>/dev/null && git branch --show-current 2>/dev/null) || branch=""
   case "$branch" in main | master) ASK_MAIN="$branch" ;; esac
 fi

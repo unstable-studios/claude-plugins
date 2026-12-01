@@ -5,20 +5,22 @@
 # read-only switch, so the token is the only limit.
 #
 # Claude Code gives a headersHelper 10 s and runs it on every connect, so the token is never
-# read from 1Password at runtime. It's stored once per machine, by
-# `cf-mcp-headers --store-token`:
+# fetched at runtime. It's stored once per machine, by `cf-mcp-headers --store-token`:
 #   macOS   the login Keychain (service cf-mcp)
 #   Linux   ~/.config/cf-mcp/token, mode 0600 (no Keychain there)
-# `--store-token` reads 1Password; `--store-token -` reads the token on stdin instead, for a
-# machine where 1Password can't be reached (a build host over SSH). Run it from the plugin's
-# install directory (README.md, "Cloudflare MCP"); from a Mac:
+# `--store-token` reads CF_MCP_TOKEN from Doppler (project dotfiles, config base, or
+# CF_MCP_DOPPLER_CONFIG), run from $HOME so a token scoped to ~ or / applies;
+# `--store-token -` reads the token on stdin instead, for a machine without Doppler (a build
+# host over SSH). Run it from the plugin's install directory (README.md, "Cloudflare MCP");
+# from a Mac:
 #   security find-generic-password -s cf-mcp -a cloudflare-readonly -w |
 #     ssh <host> '<plugin dir>/scripts/cf-mcp-headers --store-token -'
 # The token comes from this per-machine store rather than a plugin userConfig value, so build
 # hosts need no prompt when the plugin is installed or enabled.
 SERVICE=cf-mcp
 ACCOUNT=cloudflare-readonly
-REF="op://Automation/Cloudflare MCP read-only Token/credential"
+DOPPLER_PROJECT=dotfiles
+DOPPLER_CONFIG="${CF_MCP_DOPPLER_CONFIG:-base}"
 FILE="${XDG_CONFIG_HOME:-$HOME/.config}/cf-mcp/token"
 case "${CF_MCP_STORE:-$(uname -s)}" in Darwin|keychain) STORE="keychain" ;; *) STORE="file" ;; esac
 
@@ -32,8 +34,25 @@ read_token() {
   fi
 }
 
+# doppler_token: print CF_MCP_TOKEN from Doppler, or say what to run and fail.
+doppler_token() {
+  command -v doppler >/dev/null 2>&1 || {
+    echo "cf-mcp-headers: the Doppler CLI isn't installed. Install it, run: doppler login, then try again (or pipe the token to --store-token -)." >&2
+    return 1; }
+  (cd "$HOME" && doppler me --attempts 1 >/dev/null 2>&1) || {
+    echo "cf-mcp-headers: Doppler isn't signed in. Run: doppler login, then try again." >&2
+    return 1; }
+  err="$(mktemp)" || return 1
+  if ! (cd "$HOME" && doppler secrets get CF_MCP_TOKEN --plain -p "$DOPPLER_PROJECT" -c "$DOPPLER_CONFIG" --attempts 1 2>"$err"); then
+    echo "cf-mcp-headers: couldn't read CF_MCP_TOKEN from Doppler project $DOPPLER_PROJECT, config $DOPPLER_CONFIG: $(cat "$err")" >&2
+    echo "Set CF_MCP_DOPPLER_CONFIG to a config that has it, or pipe the token to --store-token -." >&2
+    rm -f "$err"; return 1
+  fi
+  rm -f "$err"
+}
+
 if [ "${1:-}" = --store-token ]; then
-  if [ "${2:-}" = - ]; then IFS= read -r token || [ -n "$token" ]; else token="$(op read "$REF")" || exit 1; fi
+  if [ "${2:-}" = - ]; then IFS= read -r token || [ -n "$token" ]; else token="$(doppler_token)" || exit 1; fi
   # A Cloudflare token is letters, digits, - and _, so it's safe unquoted below and in JSON.
   valid "$token" || { echo "cf-mcp-headers: unexpected token format" >&2; exit 1; }
   if [ "$STORE" = keychain ]; then

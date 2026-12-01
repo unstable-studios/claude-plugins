@@ -173,7 +173,7 @@ for stub in stub-spawn stub-noterm; do
   secs=$(( $(date +%s) - start ))
   check "lint: $stub is stopped and says so" "$RC:$(jq -r .hookSpecificOutput.additionalContext <<<"$OUT" 2>/dev/null)" "0:$stopped"
   if [ "$secs" -le 4 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL lint: $stub took ${secs}s"; fi
-  sleep $(( 4 - secs > 0 ? 4 - secs : 0 ))   # past the late write (3 s) and LINT_SECONDS + 1
+  sleep $(( 5 - secs > 0 ? 5 - secs : 0 ))   # well past the late write (3 s) and LINT_SECONDS + 1
   check "lint: $stub left the file alone" "$(cat "$T/lint/a.ts")" "const a = 1"
 done
 # LINT_SECONDS is clamped to 1-8: 0 means 1.

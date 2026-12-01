@@ -34,7 +34,7 @@ Or in settings, with `extraKnownMarketplaces` and `enabledPlugins`:
 | Skills | `apple-app`, `coding-rules`, `deck-copy`, `new-repo`, `next`, `pr`, `reviews`, `sweep`, `ui-copy` |
 | Conventions | `skills/conventions/SKILL.md`, added to the context of every session (`SessionStart`) and subagent (`SubagentStart`) |
 | Agents | `architect`, `debugger`, `docs`, `refactorer`, `reviewer`, `security`, `tester`, `ux-reviewer` |
-| Hooks | `guard-main-branch` (asks before a commit or push on `main`/`master`), `nudge-speckit` and `nudge-echo-libs` (advisory context for Claude before an edit; silent when `CI` is set), `post-edit-lint` (fixes the edited file before Claude's next step, each fixer capped at 8 s; see below), `session-conventions` |
+| Hooks | `guard-main-branch` (asks before a commit or push on `main`/`master`), `nudge-speckit` and `nudge-echo-libs` (advisory context for Claude before an edit; silent when `CI` is set), `post-edit-lint` (fixes the edited file before Claude's next step, each fixer stopped 7 s after the hook starts; see below), `session-conventions` |
 | MCP | `cloudflare`: Cloudflare's API server, read-only through its token |
 
 File-specific rules (frontend, Node, Cloudflare, GitHub Actions) aren't in the plugin. Plugins
@@ -60,9 +60,10 @@ folder (`CLAUDE_PROJECT_DIR`), by resolved path, in org repos:
   `.git/` can't borrow an enclosing repo's origin.
 - `ruff`, `rustfmt`, `gofmt` and `shfmt` come from `PATH` and run on any edited file.
 - It runs synchronously, so a fixer has finished before Claude's next edit. Each fixer runs in
-  its own process group, which is stopped after `LINT_SECONDS` (default 8; values outside 1 to 8 are clamped, and a non-number
-  means 8; the hook's timeout is 10): TERM, then KILL a second later. Claude gets a note when a
-  fixer changed the file or was stopped.
+  its own process group. `LINT_SECONDS` after the hook started (default 7; values outside 1 to 7
+  are clamped, and a non-number means 7) the group gets TERM, and KILL a second later, so the
+  hook ends within about 8-9 s, under its 10-second timeout. Claude gets a note when a fixer
+  changed the file or was stopped.
 
 All hooks that read their input with `jq` exit quietly when it's missing.
 

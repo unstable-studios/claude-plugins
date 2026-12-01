@@ -16,6 +16,8 @@ limited() {
   local dog=$!
   wait "$pid" 2>/dev/null || true
   kill "$dog" 2>/dev/null || true
+  # Reap it with stderr closed: bash 3.2 otherwise prints "Terminated" into the hook's output.
+  wait "$dog" 2>/dev/null || true
 }
 
 command -v jq >/dev/null 2>&1 || exit 0

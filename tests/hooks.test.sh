@@ -144,6 +144,24 @@ check "lint: a file in a plain subdirectory still lints" "$(cat "$T/eslint-args"
 rm -f "$T/eslint-args"
 hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" CI=true
 check "lint: CI set skips the project's eslint" "$RC:$(cat "$T/eslint-args" 2>/dev/null)" "0:"
+# Synchronous: the fixer is done when the hook returns, and Claude hears when it changed the file.
+check "hooks.json: post-edit-lint isn't async" "$(jq -r '.hooks.PostToolUse[].hooks[] | select(.args[0] | endswith("post-edit-lint.sh")) | .async // false' "$PLUGIN/hooks/hooks.json")" false
+check "hooks.json: post-edit-lint timeout is above LINT_SECONDS" "$(jq -r '.hooks.PostToolUse[].hooks[] | select(.args[0] | endswith("post-edit-lint.sh")) | .timeout' "$PLUGIN/hooks/hooks.json")" 10
+cp "$T/lint/node_modules/.bin/eslint" "$T/eslint-recording"
+printf '#!/bin/sh\nfor a; do f=$a; done\necho "// fixed" >> "$f"\n' > "$T/lint/node_modules/.bin/eslint"
+hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint"
+check "lint: a fix that changed the file is reported" "$RC:$(jq -r '.hookSpecificOutput.hookEventName + " " + .hookSpecificOutput.additionalContext' <<<"$OUT" 2>/dev/null)" \
+  "0:PostToolUse post-edit-lint: eslint --fix changed $T/lint/a.ts after this edit, so the file on disk differs from the edit's result."
+contains "lint: the fix was applied before the hook returned" "$(cat "$T/lint/a.ts")" "// fixed"
+# A hung linter is killed after LINT_SECONDS.
+printf '#!/bin/sh\nexec sleep 30\n' > "$T/lint/node_modules/.bin/eslint"
+start=$(date +%s)
+hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" LINT_SECONDS=1
+secs=$(( $(date +%s) - start ))
+check "lint: a hung linter exits 0 quietly" "$RC:$OUT" "0:"
+if [ "$secs" -le 4 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL lint: a hung linter took ${secs}s"; fi
+cp "$T/eslint-recording" "$T/lint/node_modules/.bin/eslint"
+echo 'const a = 1' > "$T/lint/a.ts"
 # A session started in a folder of repos (~/src): each repo lints with its own eslint.
 # stub <dir> <tag>: an eslint that records its tag, arguments and working directory.
 stub_eslint() { mkdir -p "$1/node_modules/.bin"; printf '#!/bin/sh\necho "%s $*" > "%s/eslint-args"\npwd -P > "%s/eslint-cwd"\n' "$2" "$T" "$T" > "$1/node_modules/.bin/eslint"; chmod +x "$1/node_modules/.bin/eslint"; }

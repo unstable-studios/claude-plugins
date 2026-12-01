@@ -65,8 +65,7 @@
             "type": "command",
             "command": "bash",
             "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/post-edit-lint.sh"],
-            "timeout": 10,
-            "async": true
+            "timeout": 10
           }
         ]
       }

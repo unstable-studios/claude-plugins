@@ -1,7 +1,22 @@
 #!/bin/bash
 # PostToolUse hook: run linters after Edit/Write on supported file types.
 # Exits 0 always — linting is advisory, never blocks.
+# Runs synchronously (not async), so a fixer has finished before Claude's next edit and can't
+# rewrite the file under it; each fixer gets LINT_SECONDS (default 8, under the hook's
+# 10-second timeout) and is killed after that. When a fixer changed the file, Claude is told
+# (additionalContext), since the file on disk no longer matches its edit.
 set -euo pipefail
+LINT_SECONDS=${LINT_SECONDS:-8}
+
+# limited <cmd...>: run cmd, killing it after LINT_SECONDS. No `timeout` on macOS by default.
+limited() {
+  "$@" &
+  local pid=$!
+  ( sleep "$LINT_SECONDS"; kill -TERM "$pid" 2>/dev/null; sleep 1; kill -KILL "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+  local dog=$!
+  wait "$pid" 2>/dev/null || true
+  kill "$dog" 2>/dev/null || true
+}
 
 command -v jq >/dev/null 2>&1 || exit 0
 input=$(cat)
@@ -62,34 +77,46 @@ if [[ -z "${CI:-}" && -n "${CLAUDE_PROJECT_DIR:-}" && ! -L "$file" ]]; then
 fi
 
 ext="${file##*.}"
+before=$(cksum <"$file" 2>/dev/null) || before=""
+fixer=""
 
 case "$ext" in
   ts|tsx|js|jsx|mjs|cjs)
     # The lint root's own eslint only, run from the lint root; no npx fallback.
     if [[ -n "$lint_root" && -x "$lint_root/node_modules/.bin/eslint" ]]; then
-      (cd "$lint_root" && "$lint_root/node_modules/.bin/eslint" --no-error-on-unmatched-pattern --fix "$file_real") 2>/dev/null || true
+      fixer="eslint --fix"
+      limited bash -c 'cd "$1" && exec "$1/node_modules/.bin/eslint" --no-error-on-unmatched-pattern --fix "$2"' _ "$lint_root" "$file_real" >/dev/null 2>&1
     fi
     ;;
   py)
     if command -v ruff >/dev/null 2>&1; then
-      ruff check --fix "$file" 2>/dev/null || true
+      fixer="ruff check --fix"
+      limited ruff check --fix "$file" >/dev/null 2>&1
     fi
     ;;
   rs)
     if command -v rustfmt >/dev/null 2>&1; then
-      rustfmt --edition 2021 "$file" 2>/dev/null || true
+      fixer="rustfmt"
+      limited rustfmt --edition 2021 "$file" >/dev/null 2>&1
     fi
     ;;
   go)
     if command -v gofmt >/dev/null 2>&1; then
-      gofmt -w "$file" 2>/dev/null || true
+      fixer="gofmt -w"
+      limited gofmt -w "$file" >/dev/null 2>&1
     fi
     ;;
   sh|bash|zsh)
     if command -v shfmt >/dev/null 2>&1; then
-      shfmt -w "$file" 2>/dev/null || true
+      fixer="shfmt -w"
+      limited shfmt -w "$file" >/dev/null 2>&1
     fi
     ;;
 esac
 
+after=$(cksum <"$file" 2>/dev/null) || after=""
+if [[ -n "$fixer" && -n "$before" && "$after" != "$before" ]]; then
+  jq -cn --arg c "post-edit-lint: $fixer changed $file after this edit, so the file on disk differs from the edit's result." \
+    '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
+fi
 exit 0

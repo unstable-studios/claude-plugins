@@ -1,7 +1,70 @@
 #!/bin/bash
 # PostToolUse hook: run linters after Edit/Write on supported file types.
 # Exits 0 always — linting is advisory, never blocks.
+# Runs synchronously (not async), so a fixer has finished before Claude's next edit and can't
+# rewrite the file under it. Each fixer runs in its own process group (through perl's setpgrp,
+# on macOS and Linux). LINT_SECONDS after the hook started (1-7, default 7) the whole group
+# gets TERM, and KILL a second later, so a wrapper that spawns the real fixer can't leave it
+# running, and the hook ends within about 8-9 s, under its 10-second timeout. If the hook
+# itself is stopped, it kills the group on the way out. Claude is told (additionalContext)
+# when a fixer changed the file, since the file on disk no longer matches its edit, or when a
+# fixer was stopped.
 set -euo pipefail
+LINT_SECONDS=${LINT_SECONDS:-7}
+case "$LINT_SECONDS" in "" | *[!0-9]*) LINT_SECONDS=7 ;; esac
+LINT_SECONDS=$((10#$LINT_SECONDS))
+if (( LINT_SECONDS < 1 )); then LINT_SECONDS=1; fi
+if (( LINT_SECONDS > 7 )); then LINT_SECONDS=7; fi
+
+FIXER="" DOG="" MARK="" KILLED=0
+cleanup() {
+  if [[ -n "$FIXER" ]]; then kill -KILL -- "$FIXER" 2>/dev/null || true; fi
+  if [[ -n "$DOG" ]]; then kill -TERM "$DOG" 2>/dev/null || true; fi
+  if [[ -n "$MARK" ]]; then rm -f "$MARK"; fi
+}
+trap cleanup EXIT
+trap 'exit 143' TERM INT HUP
+
+# limited <cmd...>: run cmd in its own process group, killing the group LINT_SECONDS after the
+# hook started (there's no `timeout` on macOS). Sets KILLED=1 when the fixer was stopped.
+limited() {
+  local pid rc=0 budget=$(( LINT_SECONDS - SECONDS ))
+  if (( budget < 0 )); then budget=0; fi
+  KILLED=0
+  MARK=$(mktemp "${TMPDIR:-/tmp}/post-edit-lint.XXXXXX") || MARK=""
+  if command -v perl >/dev/null 2>&1; then
+    perl -e 'setpgrp(0, 0); exec { $ARGV[0] } @ARGV or exit 127' -- "$@" &
+    pid=$!; FIXER="-$pid"   # its own group: kill -- -pid reaches every process in it
+  else
+    "$@" &
+    pid=$!; FIXER="$pid"
+  fi
+  # The watchdog kills its own sleep when it's told to stop. It must not stop at the first
+  # failed command (set -e is inherited), and it marks a stop only when TERM reached a live
+  # fixer, so one that finished at the deadline isn't reported as stopped.
+  (
+    set +eu
+    s=""
+    trap 'kill "$s" 2>/dev/null; exit 0' TERM
+    sleep "$budget" & s=$!; wait "$s"
+    if kill -TERM -- "$FIXER" 2>/dev/null || kill -TERM "$pid" 2>/dev/null; then
+      if [[ -n "$MARK" ]]; then echo stopped > "$MARK"; fi
+    fi
+    sleep 1 & s=$!; wait "$s"
+    kill -KILL -- "$FIXER" 2>/dev/null || kill -KILL "$pid" 2>/dev/null
+  ) >/dev/null 2>&1 &
+  DOG=$!
+  wait "$pid" 2>/dev/null || rc=$?
+  # Whatever the fixer left behind in its group goes too.
+  kill -KILL -- "$FIXER" 2>/dev/null || true
+  kill -TERM "$DOG" 2>/dev/null || true
+  # Reap it with stderr closed: bash 3.2 otherwise prints "Terminated" into the hook's output.
+  wait "$DOG" 2>/dev/null || true
+  # Stopped: the watchdog's TERM reached it and it died of a signal.
+  if [[ -n "$MARK" && -s "$MARK" ]] && (( rc > 128 )); then KILLED=1; fi
+  if [[ -n "$MARK" ]]; then rm -f "$MARK"; fi
+  FIXER="" DOG="" MARK=""
+}
 
 command -v jq >/dev/null 2>&1 || exit 0
 input=$(cat)
@@ -62,34 +125,51 @@ if [[ -z "${CI:-}" && -n "${CLAUDE_PROJECT_DIR:-}" && ! -L "$file" ]]; then
 fi
 
 ext="${file##*.}"
+before=$(cksum <"$file" 2>/dev/null) || before=""
+fixer=""
 
 case "$ext" in
   ts|tsx|js|jsx|mjs|cjs)
     # The lint root's own eslint only, run from the lint root; no npx fallback.
     if [[ -n "$lint_root" && -x "$lint_root/node_modules/.bin/eslint" ]]; then
-      (cd "$lint_root" && "$lint_root/node_modules/.bin/eslint" --no-error-on-unmatched-pattern --fix "$file_real") 2>/dev/null || true
+      fixer="eslint --fix"
+      limited bash -c 'cd "$1" && exec "$1/node_modules/.bin/eslint" --no-error-on-unmatched-pattern --fix "$2"' _ "$lint_root" "$file_real" >/dev/null 2>&1
     fi
     ;;
   py)
     if command -v ruff >/dev/null 2>&1; then
-      ruff check --fix "$file" 2>/dev/null || true
+      fixer="ruff check --fix"
+      limited ruff check --fix "$file" >/dev/null 2>&1
     fi
     ;;
   rs)
     if command -v rustfmt >/dev/null 2>&1; then
-      rustfmt --edition 2021 "$file" 2>/dev/null || true
+      fixer="rustfmt"
+      limited rustfmt --edition 2021 "$file" >/dev/null 2>&1
     fi
     ;;
   go)
     if command -v gofmt >/dev/null 2>&1; then
-      gofmt -w "$file" 2>/dev/null || true
+      fixer="gofmt -w"
+      limited gofmt -w "$file" >/dev/null 2>&1
     fi
     ;;
   sh|bash|zsh)
     if command -v shfmt >/dev/null 2>&1; then
-      shfmt -w "$file" 2>/dev/null || true
+      fixer="shfmt -w"
+      limited shfmt -w "$file" >/dev/null 2>&1
     fi
     ;;
 esac
 
+after=$(cksum <"$file" 2>/dev/null) || after=""
+msg=""
+if [[ -n "$fixer" && "$KILLED" == 1 ]]; then
+  msg="post-edit-lint: $fixer was stopped after $LINT_SECONDS s; $file was not linted."
+elif [[ -n "$fixer" && -n "$before" && "$after" != "$before" ]]; then
+  msg="post-edit-lint: $fixer changed $file after this edit, so the file on disk differs from the edit's result."
+fi
+if [[ -n "$msg" ]]; then
+  jq -cn --arg c "$msg" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
+fi
 exit 0

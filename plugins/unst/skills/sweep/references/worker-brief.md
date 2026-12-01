@@ -43,8 +43,13 @@ For each issue:
      and read that.
    - On both hosts, `node` and `pnpm` are mise shims (also in `ssh echo-turbine 'cmd'` and
      `ssh service@echo-macaroni 'cmd'`), at the repo's pinned versions and its
-     `packageManager`; `pnpm install` reads `@unstable-studios/*` packages, and echo-turbine
-     has `xvfb-run` for Electron e2e.
+     `packageManager`; `pnpm install` reads `@unstable-studios/*` packages. echo-turbine's
+     `xvfb-run` gives Electron e2e a 2560×1440 screen on a free display.
+   - echo-macaroni's `service` clones private repos read-only over HTTPS; pushes from there
+     fail with 403, so push from this Mac.
+   - Tailscale between machines at home goes through a relay: use the LAN address
+     (`echo-macaroni.local`) for big copies. LAN SSH to echo-macaroni uses the 1Password key
+     and fails while 1Password is locked; fall back to Tailscale then.
    Never put a credential into a file to get past a missing one (no npmrc or token file from
    `gh auth token`): open the PR and let CI be the test host, and say so in the test plan.
 5. Push and open the PR: summary, test plan, `Closes #N`, stack parent named in the body. For
@@ -76,6 +81,19 @@ Rules:
   them and report back.
 - Never reboot a host or run anything that unloads a kernel driver (`modprobe -r`, or a
   playbook that does); report it to the orchestrator.
+- No sudo on any host.
+- Subagents you start have their own limits; paste the matching line into each prompt:
+  - Reviewers and fact-checkers: "Read-only. Don't run tests, installs, builds or scripts on
+    this Mac, don't create clones or scratch copies of the repo, and don't change anything on
+    any host (read-only SSH to inspect state is fine; no sudo)."
+  - Testers: "Run no tests, builds, installs, scripts or repo copies on this Mac, and no sudo
+    on any host. Run tests in a worktree of the host's clone on echo-turbine or echo-macaroni,
+    or leave them to CI, and report every host clone and worktree you used (made this run, or
+    already there and on which branch)." Give testers the host quirks from step 4 too,
+    especially that echo-macaroni over Tailscale SSH always exits 0 (append `; echo "rc: $?"`
+    and read that).
+  Subagents can't see their own permission prompts: have each return the commands it ran that
+  touched other hosts, credentials or deletions, and put them in your report.
 - Don't edit `~/src/blockers.md`. Report environmental conditions that block work (networking,
   host setup, missing tooling or access, platform limits, recurring permission denials) to the
   orchestrator, with what you saw and what you think the cause is. Report the cause, not the
@@ -96,9 +114,10 @@ Rules:
   (`needs-action`, with the `- [ ]` checklist), don't iterate on it.
 
 Report back, as a list, held items first (see the rule above): PRs opened (number, branch,
-head SHA, stack parent, issue), worktree paths here, every host clone you used (path; made by
-you, or already there with the branch it was on), the branch you left checked out, issues
-updated, blockers seen, anything you could not verify, and every command that hit a permission
-prompt or denial (its shape with any secret value redacted, and what it was for). You may not
-see prompts yourself; list your commands that touched other hosts, credentials or deletions so
-the orchestrator can match them.
+head SHA, stack parent, issue), worktree paths here, every host clone you or your testers
+used (path; made this run, or already there with the branch it was on), the branch you left
+checked out, issues updated, blockers seen, anything you could not verify, and every command
+that hit a permission prompt or denial, including any prompt you waited on: the exact command
+as you ran it, with any secret value redacted, and what it was for. You may not see prompts
+yourself; list your commands, and the ones your subagents returned, that touched other hosts,
+credentials or deletions so the orchestrator can match them.

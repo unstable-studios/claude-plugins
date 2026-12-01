@@ -1,7 +1,9 @@
 #!/bin/bash
 # PreToolUse hook: when editing a file that imports @unstable-studios/*,
 # remind Claude to read the relevant package README(s) from node_modules.
-# Advisory only — always exits 0. Silent in CI (CI set), where nobody reads the nudge.
+# Advisory only — always exits 0. The reminder goes to Claude as PreToolUse additionalContext
+# (JSON on stdout; Claude never sees stderr from a hook that exits 0). Silent in CI (CI set),
+# where nobody reads the nudge.
 set -euo pipefail
 
 [[ -z "${CI:-}" ]] || exit 0
@@ -54,8 +56,9 @@ done <<< "$packages"
 
 [[ ${#readmes[@]} -gt 0 ]] || exit 0
 
-echo "echo-libs: This file imports @unstable-studios packages. Read the docs before making changes:" >&2
+msg="echo-libs: This file imports @unstable-studios packages. Read the docs before making changes:"
 for r in "${readmes[@]}"; do
-  echo "  → $r" >&2
+  msg+=$'\n'"  → $r"
 done
+jq -n --arg c "$msg" '{hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $c}}'
 exit 0

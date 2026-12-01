@@ -37,16 +37,19 @@ in_dir "$T/main" hook guard-main-branch.sh 'not json'
 check "guard: bad input exits 0" "$RC" 0
 
 # ---- nudge-speckit ----
+# nudge_ctx: the additionalContext of a PreToolUse JSON reply in OUT (stdout and stderr), or
+# "invalid" when OUT isn't exactly that.
+nudge_ctx() { jq -er 'select(.hookSpecificOutput.hookEventName == "PreToolUse") | .hookSpecificOutput.additionalContext | strings' <<<"$OUT" 2>/dev/null || echo invalid; }
 edit() { jq -cn --arg t "${2:-Edit}" --arg f "$1" '{tool_name: $t, tool_input: {file_path: $f}}'; }
 repo "$T/nospec" main
 hook nudge-speckit.sh "$(edit "$T/nospec/a.ts")"
 check "speckit: no .specify exits 0" "$RC" 0
-contains "speckit: no .specify suggests spec-kit" "$OUT" "specify init"
+contains "speckit: no .specify suggests spec-kit in additionalContext" "$(nudge_ctx)" "specify init --here"
 hook nudge-speckit.sh "$(edit "$T/nospec/a.ts")" CI=true
 check "speckit: silent when CI is set" "$RC:$OUT" "0:"
 mkdir -p "$T/nospec/.specify"
 hook nudge-speckit.sh "$(edit "$T/nospec/a.ts")"
-contains "speckit: .specify without specs nudges /speckit-specify" "$OUT" "/speckit-specify"
+contains "speckit: .specify without specs nudges /speckit-specify in additionalContext" "$(nudge_ctx)" "/speckit-specify"
 mkdir -p "$T/nospec/specs/001-x" && touch "$T/nospec/specs/001-x/spec.md"
 hook nudge-speckit.sh "$(edit "$T/nospec/a.ts")"
 check "speckit: specs present is silent" "$RC:$OUT" "0:"
@@ -65,7 +68,8 @@ echo '# ui' > "$P/node_modules/@unstable-studios/ui/README.md"
 printf "import { Button } from '@unstable-studios/ui'\nimport x from '@unstable-studios/auth'\n" > "$P/src/a.tsx"
 hook nudge-echo-libs.sh "$(edit "$P/src/a.tsx")"
 check "echo-libs: exits 0" "$RC" 0
-contains "echo-libs: lists the README that exists" "$OUT" "@unstable-studios/ui/README.md"
+contains "echo-libs: lists the README that exists in additionalContext" "$(nudge_ctx)" "→ $P/node_modules/@unstable-studios/ui/README.md"
+contains "echo-libs: additionalContext carries the reminder" "$(nudge_ctx)" "echo-libs: This file imports @unstable-studios packages."
 case "$OUT" in *auth/README.md*) FAIL=$((FAIL+1)); echo "FAIL echo-libs: listed a missing README" ;; *) PASS=$((PASS+1)) ;; esac
 hook nudge-echo-libs.sh "$(edit "$P/src/a.tsx")" CI=1
 check "echo-libs: silent when CI is set" "$RC:$OUT" "0:"

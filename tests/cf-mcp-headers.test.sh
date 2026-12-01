@@ -8,7 +8,7 @@ SCRIPT="$HERE/../plugins/unst/scripts/cf-mcp-headers"
 PASS=0 FAIL=0
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/sys" "$T/home"
-for t in uname cat mkdir rm mv dirname mktemp; do ln -s "$(command -v "$t")" "$T/sys/$t"; done
+for t in sh uname cat mkdir rm mv dirname mktemp; do ln -s "$(command -v "$t")" "$T/sys/$t"; done
 P="$T/bin:$T/sys"
 stub() { printf '#!/bin/sh\n%s\n' "$2" > "$T/bin/$1"; chmod +x "$T/bin/$1"; }
 check() { if [ "$2" = "$3" ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); printf 'FAIL %s\n  want: %s\n  got:  %s\n' "$1" "$3" "$2"; fi; }

@@ -26,18 +26,9 @@
 # Not covered: git aliases (`git ci`), shell functions, eval, `export GIT_DIR`, and scripts or
 # programs that run git themselves (make, npm scripts).
 # If the script crashes or times out, the command goes ahead (no `onFailure: "block"`).
-# Bash 3.2 compatible (macOS /bin/bash).
+# Needs jq and awk. Bash 3.2 compatible (macOS /bin/bash).
 set -euo pipefail
-LC_ALL=C   # byte-wise string handling: much faster on long commands, and paths are bytes
-TAB=$'\t'
-# Spans for `span`: bash 3.2's ${x%%pattern*} is quadratic on long strings, its regex isn't.
-RE_SQ="^[^']*"                      # up to a single quote
-RE_DQ='^[^"\\$`]*'                 # up to ", \, $ or a backtick
-RE_DQSKIP='^[^"\\]*'               # up to " or \
-RE_WORD='^[^[:space:]'"'"'"\\$`;|&()<>]*'   # up to anything that ends a plain word
-RE_LINE=$'^[^\n]*'                  # up to a newline
-# span <text> <regex>: sets part to the text's longest prefix matching the regex.
-span() { if [[ $1 =~ $2 ]]; then part=${BASH_REMATCH[0]}; else part=""; fi; }
+LC_ALL=C   # byte-wise string matching; paths are bytes
 
 IFS= read -r -d '' input || true
 command=$(jq -r '.tool_input.command // ""' <<<"$input" 2>/dev/null) || exit 0
@@ -56,183 +47,175 @@ DYN=$'\x01dynamic'   # stands for a directory only the shell could work out
 # or process substitutions (s, the inner text, scanned as a command of its own).
 # Redirections, here-document bodies and arithmetic are dropped. A word that held a
 # substitution keeps `$(sub)` in it, so it reads as dynamic.
+# The scanning is in awk: bash 3.2 takes time proportional to the whole string for every
+# ${s:i:1}, which made long commands (a commit message in a here-document) take seconds.
+# Tokens are written as <type><text> records ending in \036.
+TOK_AWK='
+function out(t, x) { printf "%s%s\036", t, x }
+function ch(k) { return substr(s, k, 1) }
+function emit_word() {
+  if (inword) { if (skipnext) skipnext = 0; else out("w", w) }
+  w = ""; inword = 0
+}
+function emit_op(o) { emit_word(); skipnext = 0; out("o", o) }
+# i is just after "<<": set hd/hdstrip and move i past the delimiter word.
+function read_delim(   c) {
+  hdstrip = 0
+  if (ch(i) == "-") { hdstrip = 1; i++ }
+  while (ch(i) == " " || ch(i) == "\t") i++
+  hd = ""
+  while (i <= n) {
+    c = ch(i)
+    if (c ~ /[ \t\n;&|()<>]/) break
+    if (c != "\047" && c != "\"" && c != "\\") hd = hd c
+    i++
+  }
+}
+# i is on the newline after a here-document command line: move i to the end of the
+# delimiter line.
+function skip_body(   j, line, cmp) {
+  i++
+  while (1) {
+    j = index(substr(s, i), "\n")
+    line = (j == 0) ? substr(s, i) : substr(s, i, j - 1)
+    cmp = line
+    if (hdstrip) sub(/^\t+/, "", cmp)
+    if (cmp == hd) { i += length(line); break }
+    if (j == 0) { i = n + 1; break }
+    i += j
+  }
+  hd = ""
+}
+# i is on a single quote: move i to the closing one.
+function skip_squote(   j) {
+  j = index(substr(s, i + 1), "\047")
+  if (j == 0) i = n; else i += j
+}
+# i is on a "(": move i to its matching ")".
+function skip_parens(   depth, c) {
+  depth = 0
+  while (i <= n) {
+    c = ch(i)
+    if (c == "(") depth++
+    else if (c == ")") { if (--depth == 0) return }
+    else if (c == "\047") skip_squote()
+    else if (c == "\\") i++
+    i++
+  }
+}
+# i is on "$(", "<(", ">(" or a backtick: move i to its end and record the inner command.
+# "$((...))" is arithmetic: skipped, not recorded.
+function take_sub(   start, depth, inner, ohd, ohs, c) {
+  start = i
+  if (substr(s, i, 3) == "$((") { i++; skip_parens(); w = w "$(sub)"; inword = 1; return }
+  ohd = hd; ohs = hdstrip; hd = ""
+  if (ch(i) == "`") {
+    i++
+    while (i <= n && ch(i) != "`") { if (ch(i) == "\\") i++; i++ }
+    inner = substr(s, start + 1, i - start - 1)
+  } else {
+    i++; depth = 0
+    while (i <= n) {
+      c = ch(i)
+      if (c == "(") depth++
+      else if (c == ")") { if (--depth == 0) break }
+      else if (c == "\047") skip_squote()
+      else if (c == "\"") { i++; while (i <= n && ch(i) != "\"") { if (ch(i) == "\\") i++; i++ } }
+      else if (c == "\\") i++
+      else if (c == "<" && substr(s, i, 2) == "<<" && substr(s, i, 3) != "<<<") { i += 2; read_delim(); continue }
+      else if (c == "\n" && hd != "") skip_body()
+      i++
+    }
+    inner = substr(s, start + 2, i - start - 2)
+  }
+  out("s", inner)
+  w = w "$(sub)"; inword = 1
+  hd = ohd; hdstrip = ohs
+}
+{ s = (NR > 1) ? s "\n" $0 : $0 }
+END {
+  n = length(s); i = 1
+  while (i <= n) {
+    c = ch(i)
+    if (c == " " || c == "\t") emit_word()
+    else if (c == "\n") { emit_op(";"); if (hd != "") skip_body() }
+    else if (c == "#" && !inword) {
+      j = index(substr(s, i), "\n")
+      if (j == 0) i = n + 1; else i += j - 1
+      continue
+    }
+    else if (c == "\047") {
+      inword = 1; j = i; skip_squote()
+      w = w substr(s, j + 1, i - j - 1)
+    }
+    else if (c == "\"") {
+      inword = 1; i++
+      while (i <= n) {
+        c = ch(i)
+        if (c == "\"") break
+        if (c == "\\") {
+          d = ch(i + 1)
+          if (d == "\"" || d == "\\" || d == "$" || d == "`") { w = w d; i += 2 }
+          else if (d == "\n") i += 2
+          else { w = w "\\"; i++ }
+          continue
+        }
+        if ((c == "$" && ch(i + 1) == "(") || c == "`") { take_sub(); i++; continue }
+        if (match(substr(s, i, 4096), /^[^"\\$`]+/)) { w = w substr(s, i, RLENGTH); i += RLENGTH; continue }
+        w = w c; i++
+      }
+    }
+    else if (c == "\\") {
+      if (ch(i + 1) == "\n") { i += 2; continue }
+      inword = 1; w = w ch(i + 1); i++
+    }
+    else if (c == "$") {
+      if (ch(i + 1) == "(") take_sub()
+      else if (ch(i + 1) == "\047") {   # $'"'"'...'"'"': a backslash keeps the next char
+        inword = 1; i += 2
+        while (i <= n && ch(i) != "\047") { if (ch(i) == "\\") i++; w = w ch(i); i++ }
+      }
+      else { inword = 1; w = w c }
+    }
+    else if (c == "`") take_sub()
+    else if (c == "(") { if (ch(i + 1) == "(") skip_parens(); else emit_op("(") }
+    else if (c == ")") emit_op(")")
+    else if (c == ";" || c == "|" || c == "&") {
+      d = ch(i + 1)
+      if (c == "&" && d == ">") { emit_word(); skipnext = 1; i++; if (ch(i + 1) == ">") i++ }
+      else if (c != ";" && d == c) { emit_op(c c); i++ }
+      else if (c == "|" && d == "&") { emit_op("|"); i++ }
+      else if (c == ";") { emit_op(";"); if (d == ";") i++ }
+      else emit_op(c)
+    }
+    else if (c == "<" || c == ">") {
+      if (ch(i + 1) == "(") take_sub()
+      else {
+        # A redirection: drop an fd number before it and its target word.
+        if (w ~ /^[0-9]+$/) { w = ""; inword = 0 }
+        emit_word()
+        if (substr(s, i, 2) == "<<" && substr(s, i, 3) != "<<<") { i += 2; read_delim(); continue }
+        while (ch(i + 1) ~ /^[<>&|]$/) i++
+        if (ch(i) == "&" && ch(i + 1) ~ /^[0-9-]$/) { while (ch(i + 1) ~ /^[0-9-]$/) i++ }
+        else skipnext = 1
+      }
+    }
+    else {
+      inword = 1
+      if (match(substr(s, i, 4096), /^[^ \t\n\047"\\$`;|&()<>#]+/)) { w = w substr(s, i, RLENGTH); i += RLENGTH - 1 }
+      else w = w c
+    }
+    i++
+  }
+  emit_word()
+}'
 TOK=() TYP=()
 tokenize() {
-  local s="$1" n=${#1} i=0 c w="" inword=0 skipnext=0 hd="" hdstrip=0 rest part
+  local t
   TOK=() TYP=()
-  emit_word() {
-    if (( inword )); then
-      if (( skipnext )); then skipnext=0; else TOK+=("$w"); TYP+=(w); fi
-    fi
-    w="" inword=0
-  }
-  emit_op() { emit_word; skipnext=0; TOK+=("$1"); TYP+=(o); }
-  # read_delim: i is just after `<<`; sets hd/hdstrip and moves i past the delimiter word.
-  read_delim() {
-    hdstrip=0
-    if [[ "${s:i:1}" == "-" ]]; then hdstrip=1; i=$((i + 1)); fi
-    while [[ "${s:i:1}" == [[:blank:]] ]]; do i=$((i + 1)); done
-    hd=""
-    while (( i < n )); do
-      case "${s:i:1}" in
-        [[:space:]] | ';' | '&' | '|' | '(' | ')' | '<' | '>') break ;;
-        "'" | '"' | "\\") ;;
-        *) hd+=${s:i:1} ;;
-      esac
-      i=$((i + 1))
-    done
-  }
-  # skip_body: i is on the newline after a here-document's command line; move i to the end
-  # of its delimiter line.
-  skip_body() {
-    local line cmp
-    rest=${s:i+1}; i=$((i + 1))
-    while :; do
-      span "$rest" "$RE_LINE"; line=$part
-      cmp=$line
-      if (( hdstrip )); then cmp=${cmp#"${cmp%%[!$TAB]*}"}; fi
-      if [[ "$cmp" == "$hd" ]]; then i=$((i + ${#line})); break; fi
-      if (( ${#line} == ${#rest} )); then i=$n; break; fi
-      i=$((i + ${#line} + 1)); rest=${rest:${#line}+1}
-    done
-    hd=""
-  }
-  # skip_parens: i is on a `(`; move i to its matching `)`, skipping quoted text.
-  skip_parens() {
-    local depth=0
-    while (( i < n )); do
-      case "${s:i:1}" in
-        "(") depth=$((depth + 1)) ;;
-        ")") depth=$((depth - 1)); if (( depth == 0 )); then return 0; fi ;;
-        "'") span "${s:i+1}" "$RE_SQ"; i=$((i + 1 + ${#part})) ;;
-        "\\") i=$((i + 1)) ;;
-      esac
-      i=$((i + 1))
-    done
-  }
-  # take_sub: i is on `$(`, `<(`, `>(` or a backtick; move i to its closing `)` or backtick
-  # and record the inner command. Quotes and here-documents inside are skipped whole.
-  # `$((...))` is arithmetic: skipped, not recorded.
-  take_sub() {
-    local start=$i depth=0 inner ohd=$hd ohdstrip=$hdstrip
-    if [[ "${s:i:3}" == '$((' ]]; then
-      i=$((i + 1)); skip_parens
-      w+='$(sub)'; inword=1
-      return 0
-    fi
-    hd=""
-    if [[ "${s:i:1}" == '`' ]]; then
-      i=$((i + 1))
-      while (( i < n )) && [[ "${s:i:1}" != '`' ]]; do
-        [[ "${s:i:1}" == "\\" ]] && i=$((i + 1))
-        i=$((i + 1))
-      done
-      inner=${s:start+1:i-start-1}
-    else
-      i=$((i + 1))
-      while (( i < n )); do
-        case "${s:i:1}" in
-          "(") depth=$((depth + 1)) ;;
-          ")") depth=$((depth - 1)); if (( depth == 0 )); then break; fi ;;
-          "'") span "${s:i+1}" "$RE_SQ"; i=$((i + 1 + ${#part})) ;;
-          '"')
-            i=$((i + 1))
-            while (( i < n )) && [[ "${s:i:1}" != '"' ]]; do
-              if [[ "${s:i:1}" == "\\" ]]; then i=$((i + 2)); continue; fi
-              span "${s:i}" "$RE_DQSKIP"; i=$((i + ${#part}))
-            done ;;
-          "\\") i=$((i + 1)) ;;
-          "<") if [[ "${s:i:3}" != "<<<" && "${s:i:2}" == "<<" ]]; then i=$((i + 2)); read_delim; continue; fi ;;
-          $'\n') if [[ -n "$hd" ]]; then skip_body; fi ;;
-        esac
-        i=$((i + 1))
-      done
-      inner=${s:start+2:i-start-2}
-    fi
-    TOK+=("$inner"); TYP+=(s)
-    w+='$(sub)'; inword=1
-    hd=$ohd hdstrip=$ohdstrip
-  }
-  while (( i < n )); do
-    c=${s:i:1}
-    case "$c" in
-      ' ' | "$TAB") emit_word ;;
-      $'\n') emit_op ";"; if [[ -n "$hd" ]]; then skip_body; fi ;;
-      '#')
-        if (( inword )); then w+=$c
-        else span "${s:i}" "$RE_LINE"; i=$((i + ${#part})); continue; fi ;;
-      "'") inword=1; span "${s:i+1}" "$RE_SQ"; w+=$part; i=$((i + 1 + ${#part})) ;;
-      '"')
-        inword=1; i=$((i + 1))
-        while (( i < n )); do
-          case "${s:i:1}" in
-            '"') break ;;
-            "\\")
-              case "${s:i+1:1}" in
-                '"' | "\\" | '$' | '`') w+=${s:i+1:1}; i=$((i + 2)) ;;
-                $'\n') i=$((i + 2)) ;;
-                *) w+="\\"; i=$((i + 1)) ;;
-              esac ;;
-            '$') if [[ "${s:i+1:1}" == "(" ]]; then take_sub; else w+='$'; fi; i=$((i + 1)) ;;
-            '`') take_sub; i=$((i + 1)) ;;
-            *) span "${s:i}" "$RE_DQ"; w+=$part; i=$((i + ${#part})) ;;
-          esac
-        done ;;
-      "\\")
-        if [[ "${s:i+1:1}" == $'\n' ]]; then i=$((i + 2)); continue; fi
-        inword=1; w+=${s:i+1:1}; i=$((i + 1)) ;;
-      '$')
-        if [[ "${s:i+1:1}" == "(" ]]; then take_sub
-        elif [[ "${s:i+1:1}" == "'" ]]; then   # $'...': a backslash keeps the next char
-          inword=1; i=$((i + 2))
-          while (( i < n )) && [[ "${s:i:1}" != "'" ]]; do
-            if [[ "${s:i:1}" == "\\" ]]; then i=$((i + 1)); fi
-            w+=${s:i:1}; i=$((i + 1))
-          done
-        else inword=1; w+=$c; fi ;;
-      '`') take_sub ;;
-      '(')
-        if [[ "${s:i+1:1}" == "(" ]]; then skip_parens   # (( arithmetic ))
-        else emit_op "("; fi ;;
-      ')') emit_op ")" ;;
-      ';' | '|' | '&')
-        if [[ "$c" == "&" && "${s:i+1:1}" == ">" ]]; then   # &> file
-          emit_word; skipnext=1; i=$((i + 1))
-          if [[ "${s:i+1:1}" == ">" ]]; then i=$((i + 1)); fi
-        elif [[ "$c" != ";" && "${s:i+1:1}" == "$c" ]]; then   # && ||
-          emit_op "$c$c"; i=$((i + 1))
-        elif [[ "$c" == "|" && "${s:i+1:1}" == "&" ]]; then    # |&
-          emit_op "|"; i=$((i + 1))
-        elif [[ "$c" == ";" ]]; then
-          emit_op ";"; if [[ "${s:i+1:1}" == ";" ]]; then i=$((i + 1)); fi
-        else
-          emit_op "$c"
-        fi ;;
-      '<' | '>')
-        if [[ "${s:i+1:1}" == "(" ]]; then   # process substitution <( ) >( )
-          take_sub
-        else
-          # A redirection: drop an fd number before it and its target word.
-          if [[ "$w" =~ ^[0-9]+$ ]]; then w="" inword=0; fi
-          emit_word
-          if [[ "${s:i:3}" != "<<<" && "${s:i:2}" == "<<" ]]; then   # here-document
-            i=$((i + 2)); read_delim; continue
-          fi
-          while [[ "${s:i+1:1}" == [\<\>\&\|] ]]; do i=$((i + 1)); done
-          if [[ "${s:i:1}" == "&" && "${s:i+1:1}" == [0-9-] ]]; then        # 2>&1, >&-
-            while [[ "${s:i+1:1}" == [0-9-] ]]; do i=$((i + 1)); done
-          else
-            skipnext=1
-          fi
-        fi ;;
-      *)
-        inword=1
-        span "${s:i}" "$RE_WORD"
-        w+=$part; i=$((i + ${#part} - 1)) ;;
-    esac
-    i=$((i + 1))
-  done
-  emit_word
+  while IFS= read -r -d $'\036' t; do
+    TYP+=("${t:0:1}"); TOK+=("${t:1}")
+  done < <(printf '%s' "$1" | LC_ALL=C awk "$TOK_AWK")
 }
 
 # resolve <base> <path>: an absolute path, or $DYN when only the shell could expand it.

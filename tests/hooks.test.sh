@@ -116,14 +116,53 @@ in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$deep")"
 check "guard: nesting past the cap asks" "$(decision)" ask
 # A long command (a commit message in a here-document) stays well within the hook's timeout.
 body=$(for i in $(seq 1 200); do echo "- line $i: commit and push the git change, \"quoted\" (with parens) and \$vars"; done)
-long=$(printf 'git commit -F - <<'"'"'EOF'"'"'\n%s\nEOF\ngh pr create --body "%s"' "$body" "$body")
-start=$(date +%s)
-in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$long")"
-check "guard: long command on a branch is silent" "$RC:$OUT" "0:"
-secs=$(( $(date +%s) - start ))
-if [ "$secs" -le 2 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL guard: long command took ${secs}s"; fi
-in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$long")"
-check "guard: long command on main asks" "$(decision)" ask
+# Two forms: -F with a here-document, and the -m "$(cat <<'EOF' ... EOF)" form Claude uses.
+long1=$(printf 'git commit -F - <<'"'"'EOF'"'"'\n%s\nEOF\ngh pr create --body "%s"' "$body" "$body")
+long2=$(printf 'git commit -m "$(cat <<'"'"'EOF'"'"'\n%s\nEOF\n)" && git push -u origin HEAD' "$body")
+for long in "$long1" "$long2"; do
+  start=$(date +%s)
+  in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$long")"
+  check "guard: long command on a branch is silent (${long:0:20})" "$RC:$OUT" "0:"
+  secs=$(( $(date +%s) - start ))
+  if [ "$secs" -le 2 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL guard: long command took ${secs}s (${long:0:20})"; fi
+  in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$long")"
+  check "guard: long command on main asks (${long:0:20})" "$(decision)" ask
+done
+# A cd that runs in a subshell (background job, pipeline stage) doesn't move the commit.
+for c in "cd $T/feat & git commit -m x" "cd $T/feat | git commit -m x" "cd $T/feat && git status & git commit -m x"; do
+  in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$c")"
+  check "guard: subshell cd doesn't carry: $c" "$(decision)" ask
+done
+# A cd that may not have run leaves the directory unknown.
+for c in "test -n \"\$CI\" && cd $T/feat; git commit -m x" "cd $T/feat || cd $T/main; git commit -m x" \
+  "test -d x && cd $T/feat || git push"; do
+  in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$c")"
+  check "guard: conditional cd asks: $c" "$(decision)" ask
+done
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd "cd $T/feat || exit 1; git commit -m x")"
+check "guard: cd || exit then commit on a branch is silent" "$RC:$OUT" "0:"
+# More old-pattern matches than parsed commits: the old check runs too.
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd "git -C $T/feat commit -m x # and git commit")"
+check "guard: an unparsed match on main asks" "$(decision)" ask
+# Process substitution and arithmetic.
+for c in "tee >(git -C $T/main commit -m x) </dev/null" "diff <(git -C $T/main push) x" \
+  "(( n = 1 << 2 )); git -C $T/main commit -m x" "echo \$(( 1 << 2 )); git -C $T/main push"; do
+  in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$c")"
+  check "guard: reads past substitutions and arithmetic: $c" "$(decision)" ask
+done
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd "(( n = 1 << 2 )); git -C $T/feat commit -m x")"
+check "guard: arithmetic then a branch commit is silent" "$RC:$OUT" "0:"
+# ~ in --git-dir, --work-tree and GIT_DIR=, and ANSI-C quoting.
+for c in 'git --git-dir ~/main/.git --work-tree ~/main commit -m x' 'git --git-dir=~/main/.git push' \
+  'GIT_DIR=~/main/.git git commit -m x' "\$'git' -C $T/main commit -m x" "git -C $T/main \$'commit' -m x"; do
+  in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$c")" HOME="$T"
+  check "guard: expands and asks: $c" "$(decision)" ask
+done
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd 'GIT_DIR=~/feat/.git git commit -m x')" HOME="$T"
+check "guard: GIT_DIR=~ on a branch is silent" "$RC:$OUT" "0:"
+# A git dir an earlier command may create asks.
+in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "git clone -q $T/main $T/m && GIT_DIR=$T/m/.git git commit -m x")"
+check "guard: a git dir made earlier asks" "$(decision)" ask
 # After a here-document, commands are read again.
 in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$(printf 'cat > f <<EOF\nx\nEOF\ngit commit -m x')")"
 check "guard: commit after a here-document asks" "$(decision)" ask

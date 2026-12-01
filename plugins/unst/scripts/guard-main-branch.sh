@@ -10,37 +10,44 @@
 # - global options before the subcommand are skipped (`--no-pager`, `-c k=v`, ...);
 #   `-C <dir>` (repeated ones compose), `--git-dir`, `--work-tree` and GIT_DIR /
 #   GIT_WORK_TREE assignments pick the repo;
-# - `cd`/`pushd` move the commands after them (`cd x && git commit`, `cd x; git push`);
-#   a `( ... )` subshell keeps its `cd` to itself; `$( ... )`, backticks and
-#   `bash -c '...'` (sh, zsh) are read as commands of their own.
-# It asks without knowing the branch when the target needs the shell to work out (a `$VAR`
-# or `$(...)` in a path, `cd -`, `popd`), when a later command's directory doesn't exist yet
-# (an earlier command may create it), and when `git ... commit|push` sits behind a command it
-# doesn't know (`xargs git commit`, `timeout 5 git push`). When the old pattern
-# (`git [-C dir] commit|push` anywhere in the text) matches but no git commit or push was
-# parsed, it falls back to the old check: the branch of the tool's working directory.
-# Not covered: git aliases (`git ci`), shell functions, eval, and scripts or programs that run
-# git themselves (make, npm scripts).
+# - `cd`/`pushd` move the commands after them as bash would: `cd x && git commit`,
+#   `cd x; git push`. A `cd` in a pipeline stage or a background job (`cd x | ...`,
+#   `cd x & ...`) or in a `( ... )` subshell doesn't carry over; a `cd` that may or may not
+#   have run (`test ... && cd x; git push`, `cd a || cd b; git push`) leaves the directory
+#   unknown. `$( )`, `<( )`, `>( )`, backticks and `bash -c '...'` (sh, zsh) are read as
+#   commands of their own.
+# It asks without knowing the branch when the target needs the shell to work out (a `$VAR`,
+# `$(...)` or glob in a path, `cd -`, `popd`, a conditional `cd`), when the target directory
+# or git dir doesn't exist yet and an earlier command may create it, and when
+# `git ... commit|push` sits behind a command it doesn't know (`xargs git commit`).
+# When the old pattern (`git [options] commit|push` in the raw text) matches more often than
+# commits and pushes were parsed, it also runs the old check: the branch of the tool's
+# working directory.
+# Not covered: git aliases (`git ci`), shell functions, eval, `export GIT_DIR`, and scripts or
+# programs that run git themselves (make, npm scripts).
+# If the script crashes or times out, the command goes ahead (no `onFailure: "block"`).
 # Bash 3.2 compatible (macOS /bin/bash).
 set -euo pipefail
 LC_ALL=C   # byte-wise string handling: much faster on long commands, and paths are bytes
+TAB=$'\t'
 
 IFS= read -r -d '' input || true
 command=$(jq -r '.tool_input.command // ""' <<<"$input" 2>/dev/null) || exit 0
 start_dir=$(jq -r '.cwd // ""' <<<"$input" 2>/dev/null) || exit 0
 [[ -n "$start_dir" ]] || start_dir=$PWD
 
-# Nothing that could be a commit or push, even with quotes or backslashes removed: done.
-norm=${command//[\'\"\\]/}
+# Nothing that could be a commit or push, even with quotes, `$` and backslashes removed: done.
+norm=${command//[\'\"\\\$]/}
 case "$norm" in *git*) ;; *) exit 0 ;; esac
 case "$norm" in *commit*|*push*) ;; *) exit 0 ;; esac
 
 DYN=$'\x01dynamic'   # stands for a directory only the shell could work out
 
 # ---- tokenize <command> ----
-# Fills TOK/TYP: words (w), separators (o: ";", "(", ")") and command substitutions (s, the
-# inner text, scanned as a command of its own). Redirections and here-document bodies are
-# dropped. A word that held a substitution keeps `$(sub)` in it, so it reads as dynamic.
+# Fills TOK/TYP: words (w), separators (o: ";", "&&", "||", "|", "&", "(", ")") and command
+# or process substitutions (s, the inner text, scanned as a command of its own).
+# Redirections, here-document bodies and arithmetic are dropped. A word that held a
+# substitution keeps `$(sub)` in it, so it reads as dynamic.
 TOK=() TYP=()
 tokenize() {
   local s="$1" n=${#1} i=0 c w="" inword=0 skipnext=0 hd="" hdstrip=0 rest part
@@ -51,7 +58,7 @@ tokenize() {
     fi
     w="" inword=0
   }
-  emit_op() { emit_word; TOK+=("$1"); TYP+=(o); }
+  emit_op() { emit_word; skipnext=0; TOK+=("$1"); TYP+=(o); }
   # read_delim: i is just after `<<`; sets hd/hdstrip and moves i past the delimiter word.
   read_delim() {
     hdstrip=0
@@ -75,17 +82,36 @@ tokenize() {
     while :; do
       line=${rest%%$'\n'*}
       cmp=$line
-      if (( hdstrip )); then cmp=${cmp#"${cmp%%[!$'\t']*}"}; fi
+      if (( hdstrip )); then cmp=${cmp#"${cmp%%[!$TAB]*}"}; fi
       if [[ "$cmp" == "$hd" ]]; then i=$((i + ${#line})); break; fi
       if [[ "$rest" != *$'\n'* ]]; then i=$n; break; fi
       i=$((i + ${#line} + 1)); rest=${rest#*$'\n'}
     done
     hd=""
   }
-  # take_sub: i is on `$(` or a backtick; move i to its closing `)` or backtick and record
-  # the inner command. Quotes and here-documents inside are skipped whole.
+  # skip_parens: i is on a `(`; move i to its matching `)`, skipping quoted text.
+  skip_parens() {
+    local depth=0
+    while (( i < n )); do
+      case "${s:i:1}" in
+        "(") depth=$((depth + 1)) ;;
+        ")") depth=$((depth - 1)); if (( depth == 0 )); then return 0; fi ;;
+        "'") rest=${s:i+1}; part=${rest%%\'*}; i=$((i + 1 + ${#part})) ;;
+        "\\") i=$((i + 1)) ;;
+      esac
+      i=$((i + 1))
+    done
+  }
+  # take_sub: i is on `$(`, `<(`, `>(` or a backtick; move i to its closing `)` or backtick
+  # and record the inner command. Quotes and here-documents inside are skipped whole.
+  # `$((...))` is arithmetic: skipped, not recorded.
   take_sub() {
     local start=$i depth=0 inner ohd=$hd ohdstrip=$hdstrip
+    if [[ "${s:i:3}" == '$((' ]]; then
+      i=$((i + 1)); skip_parens
+      w+='$(sub)'; inword=1
+      return 0
+    fi
     hd=""
     if [[ "${s:i:1}" == '`' ]]; then
       i=$((i + 1))
@@ -122,7 +148,7 @@ tokenize() {
   while (( i < n )); do
     c=${s:i:1}
     case "$c" in
-      ' ' | $'\t') emit_word ;;
+      ' ' | "$TAB") emit_word ;;
       $'\n') emit_op ";"; if [[ -n "$hd" ]]; then skip_body; fi ;;
       '#')
         if (( inword )); then w+=$c
@@ -147,30 +173,49 @@ tokenize() {
       "\\")
         if [[ "${s:i+1:1}" == $'\n' ]]; then i=$((i + 2)); continue; fi
         inword=1; w+=${s:i+1:1}; i=$((i + 1)) ;;
-      '$') if [[ "${s:i+1:1}" == "(" ]]; then take_sub; else inword=1; w+=$c; fi ;;
+      '$')
+        if [[ "${s:i+1:1}" == "(" ]]; then take_sub
+        elif [[ "${s:i+1:1}" == "'" ]]; then   # $'...': a backslash keeps the next char
+          inword=1; i=$((i + 2))
+          while (( i < n )) && [[ "${s:i:1}" != "'" ]]; do
+            if [[ "${s:i:1}" == "\\" ]]; then i=$((i + 1)); fi
+            w+=${s:i:1}; i=$((i + 1))
+          done
+        else inword=1; w+=$c; fi ;;
       '`') take_sub ;;
-      '(' | ')') emit_op "$c" ;;
+      '(')
+        if [[ "${s:i+1:1}" == "(" ]]; then skip_parens   # (( arithmetic ))
+        else emit_op "("; fi ;;
+      ')') emit_op ")" ;;
       ';' | '|' | '&')
         if [[ "$c" == "&" && "${s:i+1:1}" == ">" ]]; then   # &> file
           emit_word; skipnext=1; i=$((i + 1))
           if [[ "${s:i+1:1}" == ">" ]]; then i=$((i + 1)); fi
+        elif [[ "$c" != ";" && "${s:i+1:1}" == "$c" ]]; then   # && ||
+          emit_op "$c$c"; i=$((i + 1))
+        elif [[ "$c" == "|" && "${s:i+1:1}" == "&" ]]; then    # |&
+          emit_op "|"; i=$((i + 1))
+        elif [[ "$c" == ";" ]]; then
+          emit_op ";"; if [[ "${s:i+1:1}" == ";" ]]; then i=$((i + 1)); fi
         else
-          emit_op ";"
-          if [[ "${s:i+1:1}" == "$c" ]]; then i=$((i + 1)); fi              # && || ;;
-          if [[ "$c" == "|" && "${s:i+1:1}" == "&" ]]; then i=$((i + 1)); fi # |&
+          emit_op "$c"
         fi ;;
       '<' | '>')
-        # A redirection: drop an fd number before it and its target word.
-        if [[ "$w" =~ ^[0-9]+$ ]]; then w="" inword=0; fi
-        emit_word
-        if [[ "${s:i:3}" != "<<<" && "${s:i:2}" == "<<" ]]; then   # here-document
-          i=$((i + 2)); read_delim; continue
-        fi
-        while [[ "${s:i+1:1}" == [\<\>\&\|] ]]; do i=$((i + 1)); done
-        if [[ "${s:i:1}" == "&" && "${s:i+1:1}" == [0-9-] ]]; then        # 2>&1, >&-
-          while [[ "${s:i+1:1}" == [0-9-] ]]; do i=$((i + 1)); done
+        if [[ "${s:i+1:1}" == "(" ]]; then   # process substitution <( ) >( )
+          take_sub
         else
-          skipnext=1
+          # A redirection: drop an fd number before it and its target word.
+          if [[ "$w" =~ ^[0-9]+$ ]]; then w="" inword=0; fi
+          emit_word
+          if [[ "${s:i:3}" != "<<<" && "${s:i:2}" == "<<" ]]; then   # here-document
+            i=$((i + 2)); read_delim; continue
+          fi
+          while [[ "${s:i+1:1}" == [\<\>\&\|] ]]; do i=$((i + 1)); done
+          if [[ "${s:i:1}" == "&" && "${s:i+1:1}" == [0-9-] ]]; then        # 2>&1, >&-
+            while [[ "${s:i+1:1}" == [0-9-] ]]; do i=$((i + 1)); done
+          else
+            skipnext=1
+          fi
         fi ;;
       *)
         inword=1
@@ -198,16 +243,17 @@ resolve() {
   printf '%s' "${base%/}/$p"
 }
 
-ASK_MAIN="" ASK_UNKNOWN="" FOUND=""
+ASK_MAIN="" ASK_UNKNOWN=""
+PARSED=0   # git commits and pushes the parser found
 SEGS=0     # simple commands seen so far, across the whole command
-ENVS=()
+ENVS=()    # GIT_DIR=, GIT_WORK_TREE= before the current command, as written
 QUEUE_DIR=() QUEUE_CMD=()
 
 # check_git <dir> <args after git...>
 check_git() {
   local dir="$1"; shift
-  local -a opts=()
-  local a sub=""
+  local -a raw=() opts=() envs=()
+  local a v sub="" pending=0
   while (( $# )); do
     a="$1"; shift
     case "$a" in
@@ -216,11 +262,8 @@ check_git() {
         dir=$(resolve "$dir" "$1"); shift ;;
       --git-dir | --work-tree)
         (( $# )) || return 0
-        if [[ "$1" == *'$'* ]]; then dir=$DYN; fi
-        opts+=("$a=$1"); shift ;;
-      --git-dir=* | --work-tree=*)
-        if [[ "$a" == *'$'* ]]; then dir=$DYN; fi
-        opts+=("$a") ;;
+        raw+=("$a=$1"); shift ;;
+      --git-dir=* | --work-tree=*) raw+=("$a") ;;
       -c | --namespace | --config-env | --attr-source | --super-prefix | --list-cmds)
         if (( $# )); then shift; fi ;;
       --) break ;;
@@ -229,20 +272,36 @@ check_git() {
     esac
   done
   case "$sub" in commit | push) ;; *) return 0 ;; esac
-  FOUND=1
+  PARSED=$((PARSED + 1))
   if [[ "$dir" == "$DYN" ]]; then ASK_UNKNOWN=1; return 0; fi
   if [[ ! -d "$dir" ]]; then
     # git fails on a directory that doesn't exist, unless an earlier command made it.
     if (( SEGS > 1 || q > 0 )); then ASK_UNKNOWN=1; fi
     return 0
   fi
+  # --git-dir, --work-tree and the variables are relative to the final -C directory.
+  for a in ${raw[@]+"${raw[@]}"}; do
+    v=$(resolve "$dir" "${a#*=}")
+    if [[ "$v" == "$DYN" ]]; then ASK_UNKNOWN=1; return 0; fi
+    opts+=("${a%%=*}=$v"); pending=1
+  done
+  for a in ${ENVS[@]+"${ENVS[@]}"}; do
+    v=$(resolve "$dir" "${a#*=}")
+    if [[ "$v" == "$DYN" ]]; then ASK_UNKNOWN=1; return 0; fi
+    envs+=("${a%%=*}=$v"); pending=1
+  done
   local branch
-  branch=$(cd "$dir" 2>/dev/null && env ${ENVS[@]+"${ENVS[@]}"} git ${opts[@]+"${opts[@]}"} branch --show-current 2>/dev/null) || return 0
+  if ! branch=$(cd "$dir" 2>/dev/null && env ${envs[@]+"${envs[@]}"} git ${opts[@]+"${opts[@]}"} branch --show-current 2>/dev/null); then
+    # A git dir or work tree that isn't there yet may come from an earlier command.
+    if (( pending )); then ASK_UNKNOWN=1; fi
+    return 0
+  fi
   case "$branch" in main | master) ASK_MAIN="$branch" ;; esac
   return 0
 }
 
-# run_segment <dir> <words...>: one simple command. Sets SEG_DIR to the directory after it.
+# run_segment <dir> <words...>: one simple command. Sets SEG_DIR to the directory after it
+# (the same directory unless it's a cd).
 run_segment() {
   local cur="$1" w a seen; shift
   SEGS=$((SEGS + 1))
@@ -251,9 +310,7 @@ run_segment() {
     w="$1"
     case "$w" in
       '{' | '}' | '!' | if | then | else | elif | do | while | until | command | exec | time | nohup | builtin) shift ;;
-      GIT_DIR=* | GIT_WORK_TREE=*)
-        if [[ "$w" == *'$'* ]]; then cur=$DYN; fi
-        ENVS+=("$w"); shift ;;
+      GIT_DIR=* | GIT_WORK_TREE=*) ENVS+=("$w"); shift ;;
       [A-Za-z_]*=*) shift ;;
       env) shift; while (( $# )) && [[ "$1" == -* ]]; do shift; done ;;
       sudo)
@@ -287,22 +344,26 @@ run_segment() {
       done ;;
     git | */git) check_git "$cur" "$@" ;;
     *)
-      # Another command with `git ... commit|push` in its arguments (xargs, timeout, watch):
-      # it may run it, somewhere this can't tell.
+      # Another command with `git ... commit|push` in its arguments (xargs, timeout, find
+      # -exec): it may run it, somewhere this can't tell.
       seen=""
       for a in "$@"; do
         case "$a" in
           git | */git) seen=1 ;;
-          commit | push) if [[ -n "$seen" ]]; then ASK_UNKNOWN=1 FOUND=1; break; fi ;;
+          commit | push) if [[ -n "$seen" ]]; then ASK_UNKNOWN=1; PARSED=$((PARSED + 1)); break; fi ;;
         esac
       done ;;
   esac
   return 0
 }
 
-# scan <dir> <command>: run each simple command in order, tracking cd and subshells.
+# scan <dir> <command>: run each simple command in order, tracking where bash would be.
+# Within an and-or list (commands joined by && and ||), `cd x && ...` moves the commands after
+# it; a cd after && or || may not have run, so once the list ends (or at a later ||) the
+# directory is unknown. Pipeline stages and background jobs run in subshells: their cd
+# doesn't carry over, and a list sent to the background with & leaves the directory as it was.
 scan() {
-  local dir="$1" i n
+  local dir="$1" i n k op before="" listbase="$1" dirty=0
   local -a stack=() seg=()
   tokenize "$2"
   n=${#TOK[@]}
@@ -312,13 +373,36 @@ scan() {
         w) seg+=("${TOK[i]}"); continue ;;
         s) QUEUE_DIR+=("$dir"); QUEUE_CMD+=("${TOK[i]}"); continue ;;
       esac
+      op=${TOK[i]}
+    else
+      op=";"
     fi
-    if (( ${#seg[@]} )); then run_segment "$dir" "${seg[@]}"; dir=$SEG_DIR; seg=(); fi
+    if (( ${#seg[@]} )); then
+      run_segment "$dir" "${seg[@]}"
+      if [[ "$SEG_DIR" != "$dir" && "$before" != "|" && "$op" != "|" && "$op" != "&" ]]; then
+        case "$before" in
+          "||") dir=$DYN ;;                 # ran only if what came before failed
+          "&&") dir=$SEG_DIR; dirty=1 ;;    # ran only if what came before succeeded
+          *) dir=$SEG_DIR ;;
+        esac
+      fi
+      seg=()
+    fi
     (( i < n )) || break
-    case "${TOK[i]}" in
-      "(") stack+=("$dir") ;;
-      ")") if (( ${#stack[@]} )); then dir=${stack[${#stack[@]}-1]}; unset "stack[${#stack[@]}-1]"; fi ;;
+    case "$op" in
+      "||") if (( dirty )); then dir=$DYN; fi ;;
+      "&") dir=$listbase; dirty=0 ;;
+      ";") if (( dirty )); then dir=$DYN; fi; dirty=0 ;;
+      "(") stack+=("$dir" "$listbase" "$dirty"); listbase=$dir; dirty=0 ;;
+      ")")
+        if (( ${#stack[@]} >= 3 )); then
+          k=$(( ${#stack[@]} - 3 ))
+          dir=${stack[k]} listbase=${stack[k+1]} dirty=${stack[k+2]}
+          if (( k > 0 )); then stack=("${stack[@]:0:k}"); else stack=(); fi
+        fi ;;
     esac
+    case "$op" in ";" | "&") listbase=$dir ;; esac
+    before=$op
   done
 }
 
@@ -331,9 +415,10 @@ while (( q < ${#QUEUE_CMD[@]} && q < MAXQ )); do
 done
 if (( ${#QUEUE_CMD[@]} > MAXQ )); then ASK_UNKNOWN=1; fi   # more nesting than it reads
 
-# The old pattern (on the raw text, as before) matched but nothing was parsed as a commit or
-# push: check the tool's working directory, as the old guard did.
-if [[ -z "$FOUND" ]] && printf '%s\n' "$command" | grep -qE '(^|[;&|(`]|[[:space:]])([^[:space:];&|()`]*/)?git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+(commit|push)([[:space:]]|$)'; then
+# The old pattern (raw text, as before) matches more commits and pushes than were parsed:
+# also run the old check, the branch of the tool's working directory.
+old=$(grep -oE '(^|[;&|(`]|[[:space:]])([^[:space:];&|()`]*/)?git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+(commit|push)([[:space:]]|$)' <<<"$command" | wc -l | tr -d ' ') || old=0
+if (( old > PARSED )); then
   branch=$(cd "$start_dir" 2>/dev/null && git branch --show-current 2>/dev/null) || branch=""
   case "$branch" in main | master) ASK_MAIN="$branch" ;; esac
 fi

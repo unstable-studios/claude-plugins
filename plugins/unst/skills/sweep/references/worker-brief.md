@@ -88,7 +88,10 @@ Rules:
     any host (read-only SSH to inspect state is fine; no sudo)."
   - Testers: "Run no tests, builds, installs, scripts or repo copies on this Mac, and no sudo
     on any host. Run tests in a worktree of the host's clone on echo-turbine or echo-macaroni,
-    or leave them to CI, and report every host clone and worktree you used."
+    or leave them to CI, and report every host clone and worktree you used (made this run, or
+    already there and on which branch)." Give testers the host quirks from step 4 too,
+    especially that echo-macaroni over Tailscale SSH always exits 0 (append `; echo "rc: $?"`
+    and read that).
   Subagents can't see their own permission prompts: have each return the commands it ran that
   touched other hosts, credentials or deletions, and put them in your report.
 - Don't edit `~/src/blockers.md`. Report environmental conditions that block work (networking,

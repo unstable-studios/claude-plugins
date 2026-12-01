@@ -56,7 +56,7 @@ done <<< "$packages"
 
 [[ ${#readmes[@]} -gt 0 ]] || exit 0
 
-msg="echo-libs: This file imports @unstable-studios packages. Read the docs before making changes:"
+msg="echo-libs: This file imports @unstable-studios packages. Their docs are in these READMEs:"
 for r in "${readmes[@]}"; do
   msg+=$'\n'"  → $r"
 done

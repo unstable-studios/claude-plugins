@@ -1,5 +1,5 @@
 #!/bin/bash
-# PreToolUse hook: nudge Claude to write specs before coding.
+# PreToolUse hook: tell Claude when a repo has no specs yet (spec-kit).
 # Advisory only — always exits 0. The nudge goes to Claude as PreToolUse additionalContext
 # (JSON on stdout; Claude never sees stderr from a hook that exits 0). Silent if specs exist or
 # .specifyignore is present, and in CI (CI set), where nobody reads the nudge.
@@ -41,10 +41,10 @@ if [[ -d "$specify_dir" ]]; then
   fi
 
   # .specify/ exists but no specs written yet — nudge to write specs
-  nudge "spec-kit: .specify/ found but no specs yet. Run /speckit-specify to draft a spec before writing code."
+  nudge "spec-kit: This repo has .specify/ but no specs under specs/; /speckit-specify drafts one. A .specifyignore file at the repo root turns this note off."
   exit 0
 fi
 
 # No .specify/ at all — nudge to try spec-kit
-nudge "spec-kit: Consider trying spec-kit for this project. Run \`specify init --here --integration claude\` to start (commands are /speckit-<name>, e.g. /speckit-plan). Add .specifyignore to silence this."
+nudge "spec-kit: This repo doesn't use spec-kit (no .specify/). \`specify init --here --integration claude\` sets it up; its commands are /speckit-<name>, e.g. /speckit-plan. A .specifyignore file at the repo root turns this note off."
 exit 0

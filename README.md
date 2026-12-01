@@ -54,7 +54,10 @@ folder (`CLAUDE_PROJECT_DIR`), by resolved path, in org repos:
   outside the folder, sessions with no `CLAUDE_PROJECT_DIR`, and CI (`CI` set). Sweep worktrees
   under `~/.cache/sweep` are outside the folder, so files there aren't linted.
 - The origin check keeps third-party clones out. It takes the repo's own config at its word, so
-  it isn't a defense against a checkout set up to pass as an org repo.
+  it isn't a defense against a checkout set up to pass as an org repo. git reads that config
+  with its repo search held inside the lint root (`GIT_CEILING_DIRECTORIES`, and the lint root must be
+  the top of the work tree git finds) and without inherited `GIT_DIR`, `GIT_WORK_TREE` or `GIT_CONFIG_*`, so an empty
+  `.git/` can't borrow an enclosing repo's origin.
 - `ruff`, `rustfmt`, `gofmt` and `shfmt` come from `PATH` and run on any edited file.
 
 All hooks that read their input with `jq` exit quietly when it's missing.

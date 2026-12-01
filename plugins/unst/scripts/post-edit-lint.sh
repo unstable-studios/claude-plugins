@@ -38,8 +38,25 @@ if [[ -z "${CI:-}" && -n "${CLAUDE_PROJECT_DIR:-}" && ! -L "$file" ]]; then
       d=$(dirname "$d")
     done
     if [[ ${#repos[@]} -eq 1 ]]; then
-      origin=$(git -c core.fsmonitor=false -C "${repos[0]}" remote get-url origin 2>/dev/null) || origin=""
-      [[ "$origin" =~ $org_origin ]] && lint_root="${repos[0]}"
+      # git's own repo search must stop at that repo: an invalid .git (an empty folder) would
+      # make it walk up to an enclosing repo and report that one's origin. So the search can't
+      # go above the repo's parent, inherited GIT_DIR / GIT_WORK_TREE / GIT_CONFIG_* are
+      # dropped, and the repo git finds must be this one.
+      clean_env=(-u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_NAMESPACE)
+      for v in $(compgen -e); do
+        case "$v" in GIT_CONFIG*) clean_env+=(-u "$v") ;; esac
+      done
+      repo_git() {
+        env "${clean_env[@]}" GIT_CEILING_DIRECTORIES="$(dirname "${repos[0]}")" \
+          git -c core.fsmonitor=false -C "${repos[0]}" "$@" 2>/dev/null
+      }
+      # At the work tree's top: inside a work tree with an empty prefix. (Comparing paths
+      # would trip on case differences on a case-insensitive volume.)
+      where=$(repo_git rev-parse --is-inside-work-tree --show-prefix) || where=""
+      if [[ "$where" == "true" ]]; then
+        origin=$(repo_git remote get-url origin) || origin=""
+        [[ "$origin" =~ $org_origin ]] && lint_root="${repos[0]}"
+      fi
     fi
   fi
 fi

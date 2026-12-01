@@ -177,6 +177,47 @@ for o in https://github.com/unstable-studios/third ssh://git@github.com/mkhnsn/t
   check "lint: origin $o lints" "$(cat "$T/eslint-args" 2>/dev/null)" "third --no-error-on-unmatched-pattern --fix $T/src/third/t.ts"
   rm -f "$T/eslint-args"
 done
+# git's repo search stays inside the lint root.
+# A session in a subfolder of an org repo, with an empty .git/ there (as from a tarball): git
+# must not walk up to the org repo and take its origin.
+git init -q "$T/orgrepo" && git -C "$T/orgrepo" remote add origin https://github.com/unstable-studios/orgrepo.git
+mkdir -p "$T/orgrepo/sub/.git"
+printf '#!/bin/sh\ntouch "%s/planted-ran"\n' "$T" > "$T/plant-eslint"; chmod +x "$T/plant-eslint"
+mkdir -p "$T/orgrepo/sub/node_modules/.bin" && cp "$T/plant-eslint" "$T/orgrepo/sub/node_modules/.bin/eslint"
+echo 'const g = 1' > "$T/orgrepo/sub/g.ts"
+hook post-edit-lint.sh "$(edit "$T/orgrepo/sub/g.ts")" CLAUDE_PROJECT_DIR="$T/orgrepo/sub"
+check "lint: an empty .git/ doesn't borrow the enclosing repo's origin" "$RC:$([ -e "$T/planted-ran" ] && echo ran)" "0:"
+# GIT_DIR (and GIT_CONFIG_*) in the environment are ignored: a third-party repo stays skipped.
+git init -q "$T/src/thirdparty" && git -C "$T/src/thirdparty" remote add origin https://github.com/someone-else/thirdparty.git
+mkdir -p "$T/src/thirdparty/node_modules/.bin" && cp "$T/plant-eslint" "$T/src/thirdparty/node_modules/.bin/eslint"
+echo 'const h = 1' > "$T/src/thirdparty/h.ts"
+hook post-edit-lint.sh "$(edit "$T/src/thirdparty/h.ts")" CLAUDE_PROJECT_DIR="$T/src" GIT_DIR="$T/orgrepo/.git"
+check "lint: an exported GIT_DIR is ignored" "$RC:$([ -e "$T/planted-ran" ] && echo ran)" "0:"
+git init -q "$T/src/noorigin"
+mkdir -p "$T/src/noorigin/node_modules/.bin" && cp "$T/plant-eslint" "$T/src/noorigin/node_modules/.bin/eslint"
+echo 'const k = 1' > "$T/src/noorigin/k.ts"
+hook post-edit-lint.sh "$(edit "$T/src/noorigin/k.ts")" CLAUDE_PROJECT_DIR="$T/src" \
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.url GIT_CONFIG_VALUE_0=https://github.com/unstable-studios/x.git
+check "lint: GIT_CONFIG_* in the environment is ignored" "$RC:$([ -e "$T/planted-ran" ] && echo ran)" "0:"
+# The ordinary org repo still lints with GIT_DIR pointing at a third-party repo (fails if
+# GIT_DIR leaks into the lookup).
+hook post-edit-lint.sh "$(edit "$T/src/third/t.ts")" CLAUDE_PROJECT_DIR="$T/src" GIT_DIR="$T/src/thirdparty/.git"
+check "lint: an org repo still lints with GIT_DIR set" "$(cat "$T/eslint-args" 2>/dev/null)" "third --no-error-on-unmatched-pattern --fix $T/src/third/t.ts"
+rm -f "$T/eslint-args"
+# A `git worktree add` checkout and a submodule (.git is a file in both), each the session
+# folder, still lint.
+git -C "$T/src/third" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m init
+git -C "$T/src/third" worktree add -q "$T/wt" 2>/dev/null
+stub_eslint "$T/wt" wt && echo 'const w = 1' > "$T/wt/w.ts"
+hook post-edit-lint.sh "$(edit "$T/wt/w.ts")" CLAUDE_PROJECT_DIR="$T/wt"
+check "lint: a worktree checkout lints" "$(cat "$T/eslint-args" 2>/dev/null)" "wt --no-error-on-unmatched-pattern --fix $T/wt/w.ts"
+rm -f "$T/eslint-args"
+git init -q "$T/super" && git -C "$T/super" -c protocol.file.allow=always submodule add -q "$T/src/third" sub >/dev/null 2>&1
+git -C "$T/super/sub" remote set-url origin https://github.com/unstable-studios/sub.git
+stub_eslint "$T/super/sub" sub && echo 'const u = 1' > "$T/super/sub/u.ts"
+hook post-edit-lint.sh "$(edit "$T/super/sub/u.ts")" CLAUDE_PROJECT_DIR="$T/super/sub"
+check "lint: a submodule as the session folder lints" "$(cat "$T/eslint-args" 2>/dev/null)" "sub --no-error-on-unmatched-pattern --fix $T/super/sub/u.ts"
+rm -f "$T/eslint-args"
 check "lint: no planted eslint ran in any case" "$([ -e "$T/planted-ran" ] && echo ran)" ""
 
 # ---- hooks that need jq exit 0 quietly without it ----

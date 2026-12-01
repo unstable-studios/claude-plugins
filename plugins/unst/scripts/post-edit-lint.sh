@@ -50,8 +50,10 @@ if [[ -z "${CI:-}" && -n "${CLAUDE_PROJECT_DIR:-}" && ! -L "$file" ]]; then
         env "${clean_env[@]}" GIT_CEILING_DIRECTORIES="$(dirname "${repos[0]}")" \
           git -c core.fsmonitor=false -C "${repos[0]}" "$@" 2>/dev/null
       }
-      top=$(repo_git rev-parse --show-toplevel) || top=""
-      if [[ -n "$top" && "$(cd "$top" 2>/dev/null && pwd -P)" == "${repos[0]}" ]]; then
+      # At the work tree's top: inside a work tree with an empty prefix. (Comparing paths
+      # would trip on case differences on a case-insensitive volume.)
+      where=$(repo_git rev-parse --is-inside-work-tree --show-prefix) || where=""
+      if [[ "$where" == "true" ]]; then
         origin=$(repo_git remote get-url origin) || origin=""
         [[ "$origin" =~ $org_origin ]] && lint_root="${repos[0]}"
       fi

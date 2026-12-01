@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.1.6](https://github.com/unstable-studios/claude-plugins/compare/v0.1.5...v0.1.6) (2026-12-01)
+
+
+### Features
+
+* **cf-mcp:** store the token from Doppler by default ([#28](https://github.com/unstable-studios/claude-plugins/issues/28)) ([0212276](https://github.com/unstable-studios/claude-plugins/commit/0212276cc6ef7e394455f5e9f0dd81313eba536e))
+
+
+### Bug Fixes
+
+* **hooks:** keep post-edit-lint's repo search inside the lint root ([#26](https://github.com/unstable-studios/claude-plugins/issues/26)) ([56a0b56](https://github.com/unstable-studios/claude-plugins/commit/56a0b560fcef9651248e943ac3dbc2d9c5338484))
+* **hooks:** run post-edit-lint synchronously with a kill timer ([#27](https://github.com/unstable-studios/claude-plugins/issues/27)) ([c185c1a](https://github.com/unstable-studios/claude-plugins/commit/c185c1a48c487a483284d1f3d81a4052dce41526))
+* **hooks:** send nudges to Claude as PreToolUse additionalContext ([#20](https://github.com/unstable-studios/claude-plugins/issues/20)) ([93b9010](https://github.com/unstable-studios/claude-plugins/commit/93b901047ad082a0aff7d63f77318c626d5830fe))
+
+
+### Documentation
+
+* **sweep:** pass worker limits to subagents and report prompt commands ([#19](https://github.com/unstable-studios/claude-plugins/issues/19)) ([27e542a](https://github.com/unstable-studios/claude-plugins/commit/27e542a5edfb051ca5c8c6294547e4607adf9eea))
+
 ## [0.1.5](https://github.com/unstable-studios/claude-plugins/compare/v0.1.4...v0.1.5) (2026-11-29)
 
 

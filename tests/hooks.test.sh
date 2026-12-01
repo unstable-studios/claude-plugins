@@ -51,7 +51,7 @@ forms=(
   'env GIT_PAGER=cat git -C @R@ commit -m x'
   'cd @R@ && git commit -m x'
   'cd @T@; cd @N@; git push'
-  'cd @R@ || exit 1; git --no-pager push 2>&1 | tail -n 5'
+  'cd @R@; git --no-pager push 2>&1 | tail -n 5'
   '(cd @R@ && git commit -m x)'
   'bash -c "cd @R@ && git commit -m x"'
   'echo "$(git -C @R@ commit -m x)"'
@@ -84,9 +84,15 @@ for c in "echo \"git -C $T/main commit -m x\"" "git log --grep 'git -C $T/main c
   in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$c")"
   check "guard: not a commit: $c" "$RC:$OUT" "0:"
 done
-for c in 'echo "git commit -m x"' 'git log --grep commit' "printf '%s' 'git push'"; do
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd 'git log --grep commit')"
+check "guard: git log --grep commit on main is silent" "$RC:$OUT" "0:"
+# Quoted text that mentions a commit matches the old pattern once quotes are removed: the old
+# check runs, so it asks on main and stays silent on a branch.
+for c in 'echo "git commit -m x"' "printf '%s' 'git push'"; do
   in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$c")"
-  check "guard: quoted text on main is silent: $c" "$RC:$OUT" "0:"
+  check "guard: quoted text on main asks: $c" "$(decision)" ask
+  in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$c")"
+  check "guard: quoted text on a branch is silent: $c" "$RC:$OUT" "0:"
 done
 # The old pattern matches but no commit was parsed: falls back to the working directory.
 for c in 'git status # then git commit' "$(printf 'cat <<EOF\ngit commit -m x\nEOF')"; do
@@ -116,6 +122,14 @@ in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$deep")"
 check "guard: nesting past the cap asks" "$(decision)" ask
 # A long command (a commit message in a here-document) stays well within the hook's timeout.
 body=$(for i in $(seq 1 200); do echo "- line $i: commit and push the git change, \"quoted\" (with parens) and \$vars"; done)
+# A ~300 KB here-document stays fast too.
+big=$(awk 'BEGIN { for (i = 0; i < 4000; i++) printf "- line %d: commit and push the git change, (parens) and $vars here\n", i }')
+long3=$(printf 'git commit -F - <<'"'"'EOF'"'"'\n%s\nEOF' "$big")
+start=$(date +%s)
+in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$long3")"
+secs=$(( $(date +%s) - start ))
+check "guard: ${#long3}-character here-document on a branch is silent" "$RC:$OUT" "0:"
+if [ "$secs" -le 2 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL guard: ${#long3}-character command took ${secs}s"; fi
 # Two forms: -F with a here-document, and the -m "$(cat <<'EOF' ... EOF)" form Claude uses.
 long1=$(printf 'git commit -F - <<'"'"'EOF'"'"'\n%s\nEOF\ngh pr create --body "%s"' "$body" "$body")
 long2=$(printf 'git commit -m "$(cat <<'"'"'EOF'"'"'\n%s\nEOF\n)" && git push -u origin HEAD' "$body")
@@ -134,13 +148,32 @@ for c in "cd $T/feat & git commit -m x" "cd $T/feat | git commit -m x" "cd $T/fe
   check "guard: subshell cd doesn't carry: $c" "$(decision)" ask
 done
 # A cd that may not have run leaves the directory unknown.
-for c in "test -n \"\$CI\" && cd $T/feat; git commit -m x" "cd $T/feat || cd $T/main; git commit -m x" \
+for c in "test -n \"\$CI\" && cd $T/feat; git commit -m x" "cd $T/main || cd $T/feat; git commit -m x" \
   "test -d x && cd $T/feat || git push"; do
   in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$c")"
   check "guard: conditional cd asks: $c" "$(decision)" ask
 done
+# Only a plain cd in the list counts: before || (even || exit) it's unknown.
 in_dir "$T/main" hook guard-main-branch.sh "$(cmd "cd $T/feat || exit 1; git commit -m x")"
-check "guard: cd || exit then commit on a branch is silent" "$RC:$OUT" "0:"
+check "guard: cd || exit asks" "$(decision)" ask
+# A newline after && or | continues the list (round 2, finding 1).
+for c in "$(printf 'test -n "$CI" &&\ncd ../feat\ngit commit')" "$(printf 'echo x |\ncd ../feat\ngit commit')"; do
+  in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$c")"
+  check "guard: cd after a continued line asks: $c" "$(decision)" ask
+done
+# A cd inside if/case/loops, a { } group or a function body (findings 2 and 3).
+for c in 'if [ -n "$X" ]; then cd ../feat; fi; git commit' 'case x in x) cd ../feat ;; esac; git commit' \
+  'for d in ../feat; do cd "$d"; done; git commit' 'while false; do cd ../feat; done; git commit' \
+  '{ cd ../feat; } & git commit' '{ cd ../feat; } | cat; git commit' 'f() { cd ../feat; }; git commit'; do
+  in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$c")"
+  check "guard: cd in a control structure asks: $c" "$(decision)" ask
+done
+# Occurrences don't cancel out (finding 4): a here-document fed to bash plus a parsed push.
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$(printf "bash <<'EOF'\ngit commit -m x\nEOF\n(cd ../feat && git push)")")"
+check "guard: here-document script plus a parsed push asks on main" "$(decision)" ask
+# "((" without a matching "))" is two subshells, not arithmetic.
+in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "((cd $T/feat) && git -C $T/main push)")"
+check "guard: (( ) ) subshells are read" "$(decision)" ask
 # More old-pattern matches than parsed commits: the old check runs too.
 in_dir "$T/main" hook guard-main-branch.sh "$(cmd "git -C $T/feat commit -m x # and git commit")"
 check "guard: an unparsed match on main asks" "$(decision)" ask

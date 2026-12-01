@@ -10,19 +10,20 @@
 # - global options before the subcommand are skipped (`--no-pager`, `-c k=v`, ...);
 #   `-C <dir>` (repeated ones compose), `--git-dir`, `--work-tree` and GIT_DIR /
 #   GIT_WORK_TREE assignments pick the repo;
-# - `cd`/`pushd` move the commands after them as bash would: `cd x && git commit`,
-#   `cd x; git push`. A `cd` in a pipeline stage or a background job (`cd x | ...`,
-#   `cd x & ...`) or in a `( ... )` subshell doesn't carry over; a `cd` that may or may not
-#   have run (`test ... && cd x; git push`, `cd a || cd b; git push`) leaves the directory
-#   unknown. `$( )`, `<( )`, `>( )`, backticks and `bash -c '...'` (sh, zsh) are read as
-#   commands of their own.
+# - a `cd`/`pushd` that is a plain command in the list, after the start, `;`, a newline or
+#   `(` and before `;`, a newline, `&&` or `)`, moves the commands after it:
+#   `cd x && git commit`, `cd x; git push`. Any other cd (after && or ||, before || or &, in
+#   a pipeline, inside if/while/until/for/select/case, a { } group or a function) leaves the
+#   directory unknown from then on. A `( ... )` subshell keeps its `cd` to itself.
+#   `$( )`, `<( )`, `>( )`, backticks and `bash -c '...'` (sh, zsh) are read as commands of
+#   their own.
 # It asks without knowing the branch when the target needs the shell to work out (a `$VAR`,
-# `$(...)` or glob in a path, `cd -`, `popd`, a conditional `cd`), when the target directory
+# `$(...)` or glob in a path, `cd -`, `popd`, a cd as above), when the target directory
 # or git dir doesn't exist yet and an earlier command may create it, and when
 # `git ... commit|push` sits behind a command it doesn't know (`xargs git commit`).
-# When the old pattern (`git [options] commit|push` in the raw text) matches more often than
-# commits and pushes were parsed, it also runs the old check: the branch of the tool's
-# working directory.
+# When the old pattern (`git [options] commit|push`, on the text with quotes removed) matches
+# more often than commits and pushes were parsed, it also runs the old check: the branch of
+# the tool's working directory.
 # Not covered: git aliases (`git ci`), shell functions, eval, `export GIT_DIR`, and scripts or
 # programs that run git themselves (make, npm scripts).
 # If the script crashes or times out, the command goes ahead (no `onFailure: "block"`).
@@ -54,11 +55,20 @@ DYN=$'\x01dynamic'   # stands for a directory only the shell could work out
 TOK_AWK='
 function out(t, x) { printf "%s%s\036", t, x }
 function ch(k) { return substr(s, k, 1) }
+# find(c, from): the position of the next c at or after from, or 0. Searches growing windows,
+# so it never copies more than about four times the distance to the match.
+function find(c, from,   w, j) {
+  for (w = 256; ; w *= 4) {
+    j = index(substr(s, from, w), c)
+    if (j) return from + j - 1
+    if (from + w > n) return 0
+  }
+}
 function emit_word() {
-  if (inword) { if (skipnext) skipnext = 0; else out("w", w) }
+  if (inword) { if (skipnext) skipnext = 0; else { out("w", w); lastop = "" } }
   w = ""; inword = 0
 }
-function emit_op(o) { emit_word(); skipnext = 0; out("o", o) }
+function emit_op(o) { emit_word(); skipnext = 0; out("o", o); lastop = o }
 # i is just after "<<": set hd/hdstrip and move i past the delimiter word.
 function read_delim(   c) {
   hdstrip = 0
@@ -77,20 +87,20 @@ function read_delim(   c) {
 function skip_body(   j, line, cmp) {
   i++
   while (1) {
-    j = index(substr(s, i), "\n")
-    line = (j == 0) ? substr(s, i) : substr(s, i, j - 1)
+    j = find("\n", i)
+    line = (j == 0) ? substr(s, i) : substr(s, i, j - i)
     cmp = line
     if (hdstrip) sub(/^\t+/, "", cmp)
     if (cmp == hd) { i += length(line); break }
     if (j == 0) { i = n + 1; break }
-    i += j
+    i = j + 1
   }
   hd = ""
 }
 # i is on a single quote: move i to the closing one.
 function skip_squote(   j) {
-  j = index(substr(s, i + 1), "\047")
-  if (j == 0) i = n; else i += j
+  j = find("\047", i + 1)
+  if (j == 0) i = n; else i = j
 }
 # i is on a "(": move i to its matching ")".
 function skip_parens(   depth, c) {
@@ -133,16 +143,21 @@ function take_sub(   start, depth, inner, ohd, ohs, c) {
   w = w "$(sub)"; inword = 1
   hd = ohd; hdstrip = ohs
 }
-{ s = (NR > 1) ? s "\n" $0 : $0 }
+BEGIN { RS = "\036" }
+{ s = (NR > 1) ? s RS $0 : $0 }
 END {
   n = length(s); i = 1
   while (i <= n) {
     c = ch(i)
     if (c == " " || c == "\t") emit_word()
-    else if (c == "\n") { emit_op(";"); if (hd != "") skip_body() }
+    else if (c == "\n") {
+      # After && || or | a newline continues the list; elsewhere it ends a command.
+      if (lastop != "&&" && lastop != "||" && lastop != "|") emit_op(";")
+      if (hd != "") skip_body()
+    }
     else if (c == "#" && !inword) {
-      j = index(substr(s, i), "\n")
-      if (j == 0) i = n + 1; else i += j - 1
+      j = find("\n", i)
+      if (j == 0) i = n + 1; else i = j
       continue
     }
     else if (c == "\047") {
@@ -179,7 +194,11 @@ END {
       else { inword = 1; w = w c }
     }
     else if (c == "`") take_sub()
-    else if (c == "(") { if (ch(i + 1) == "(") skip_parens(); else emit_op("(") }
+    else if (c == "(") {
+      # (( arithmetic )) ends in "))"; "((cd x) ...)" is two subshells.
+      if (ch(i + 1) == "(") { j = i; skip_parens(); if (ch(i - 1) == ")") { i++; continue }; i = j }
+      emit_op("(")
+    }
     else if (c == ")") emit_op(")")
     else if (c == ";" || c == "|" || c == "&") {
       d = ch(i + 1)
@@ -238,6 +257,7 @@ resolve() {
 ASK_MAIN="" ASK_UNKNOWN=""
 PARSED=0   # git commits and pushes the parser found
 SEGS=0     # simple commands seen so far, across the whole command
+CTL=0      # depth in if/while/until/for/select/case/{ } in the current scan
 ENVS=()    # GIT_DIR=, GIT_WORK_TREE= before the current command, as written
 QUEUE_DIR=() QUEUE_CMD=()
 
@@ -293,15 +313,20 @@ check_git() {
 }
 
 # run_segment <dir> <words...>: one simple command. Sets SEG_DIR to the directory after it
-# (the same directory unless it's a cd).
+# (the same directory unless it's a cd), SEG_CD when it's a cd, pushd or popd, and SEG_CTL to
+# how deep it sits in if/while/until/for/select/case/{ } (CTL counts those).
 run_segment() {
   local cur="$1" w a seen; shift
   SEGS=$((SEGS + 1))
   ENVS=()
+  SEG_DIR=$cur SEG_CD=0
   while (( $# )); do   # keywords, assignments and wrappers before the command word
     w="$1"
     case "$w" in
-      '{' | '}' | '!' | if | then | else | elif | do | while | until | command | exec | time | nohup | builtin) shift ;;
+      if | while | until | '{') CTL=$((CTL + 1)); shift ;;
+      'fi' | 'done' | 'esac' | '}') if (( CTL > 0 )); then CTL=$((CTL - 1)); fi; shift ;;
+      for | select | case) CTL=$((CTL + 1)); return 0 ;;   # the rest is a word list or pattern
+      '!' | then | else | elif | do | command | exec | time | nohup | builtin) shift ;;
       GIT_DIR=* | GIT_WORK_TREE=*) ENVS+=("$w"); shift ;;
       [A-Za-z_]*=*) shift ;;
       env) shift; while (( $# )) && [[ "$1" == -* ]]; do shift; done ;;
@@ -314,17 +339,18 @@ run_segment() {
       *) break ;;
     esac
   done
-  SEG_DIR=$cur
+  SEG_CTL=$CTL
   (( $# )) || return 0
   w="$1"; shift
   case "$w" in
     cd | pushd)
+      SEG_CD=1
       while (( $# )) && [[ "$1" == -[LPe@]* ]]; do shift; done
       if (( $# )) && [[ "$1" == "--" ]]; then shift; fi
       if (( $# == 0 )); then SEG_DIR=$HOME
       elif [[ "$1" == -* || "$1" == +* ]]; then SEG_DIR=$DYN
       else SEG_DIR=$(resolve "$cur" "$1"); fi ;;
-    popd) SEG_DIR=$DYN ;;
+    popd) SEG_CD=1; SEG_DIR=$DYN ;;
     bash | sh | zsh | */bash | */sh | */zsh)
       while (( $# )); do
         if [[ "$1" == -*c* && "$1" != --* ]]; then
@@ -350,13 +376,16 @@ run_segment() {
 }
 
 # scan <dir> <command>: run each simple command in order, tracking where bash would be.
-# Within an and-or list (commands joined by && and ||), `cd x && ...` moves the commands after
-# it; a cd after && or || may not have run, so once the list ends (or at a later ||) the
-# directory is unknown. Pipeline stages and background jobs run in subshells: their cd
-# doesn't carry over, and a list sent to the background with & leaves the directory as it was.
+# A cd counts only when it's a plain command in the list, not inside if/while/until/for/
+# select/case/{ } or a function, after the start, `;`, a newline or `(`, and before `;`, a
+# newline, `&&` or `)`: `cd x; git commit`, `cd x && git commit`. Any other cd (after && or
+# ||, before || or &, in a pipeline, in a control structure) leaves the directory unknown from
+# then on. A list sent to the background with & leaves the directory as it was. `( ... )`
+# keeps its cd to itself.
 scan() {
-  local dir="$1" i n k op before="" listbase="$1" dirty=0
+  local dir="$1" i n k op before="" listbase="$1"
   local -a stack=() seg=()
+  CTL=0
   tokenize "$2"
   n=${#TOK[@]}
   for (( i = 0; i <= n; i++ )); do
@@ -371,25 +400,24 @@ scan() {
     fi
     if (( ${#seg[@]} )); then
       run_segment "$dir" "${seg[@]}"
-      if [[ "$SEG_DIR" != "$dir" && "$before" != "|" && "$op" != "|" && "$op" != "&" ]]; then
-        case "$before" in
-          "||") dir=$DYN ;;                 # ran only if what came before failed
-          "&&") dir=$SEG_DIR; dirty=1 ;;    # ran only if what came before succeeded
-          *) dir=$SEG_DIR ;;
-        esac
+      if (( SEG_CD )); then
+        if (( SEG_CTL == 0 )) && [[ "$before" == "" || "$before" == ";" || "$before" == "(" ]] &&
+          [[ "$op" == ";" || "$op" == "&&" || "$op" == ")" ]]; then
+          dir=$SEG_DIR
+        else
+          dir=$DYN
+        fi
       fi
       seg=()
     fi
     (( i < n )) || break
     case "$op" in
-      "||") if (( dirty )); then dir=$DYN; fi ;;
-      "&") dir=$listbase; dirty=0 ;;
-      ";") if (( dirty )); then dir=$DYN; fi; dirty=0 ;;
-      "(") stack+=("$dir" "$listbase" "$dirty"); listbase=$dir; dirty=0 ;;
+      "&") if [[ "$dir" != "$DYN" ]]; then dir=$listbase; fi ;;
+      "(") stack+=("$dir" "$listbase"); listbase=$dir ;;
       ")")
-        if (( ${#stack[@]} >= 3 )); then
-          k=$(( ${#stack[@]} - 3 ))
-          dir=${stack[k]} listbase=${stack[k+1]} dirty=${stack[k+2]}
+        if (( ${#stack[@]} >= 2 )); then
+          k=$(( ${#stack[@]} - 2 ))
+          dir=${stack[k]} listbase=${stack[k+1]}
           if (( k > 0 )); then stack=("${stack[@]:0:k}"); else stack=(); fi
         fi ;;
     esac
@@ -407,9 +435,11 @@ while (( q < ${#QUEUE_CMD[@]} && q < MAXQ )); do
 done
 if (( ${#QUEUE_CMD[@]} > MAXQ )); then ASK_UNKNOWN=1; fi   # more nesting than it reads
 
-# The old pattern (raw text, as before) matches more commits and pushes than were parsed:
-# also run the old check, the branch of the tool's working directory.
-old=$(grep -oE '(^|[;&|(`]|[[:space:]])([^[:space:];&|()`]*/)?git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+(commit|push)([[:space:]]|$)' <<<"$command" | wc -l | tr -d ' ') || old=0
+# The old pattern (on the text with quotes, `$` and backslashes removed, and allowing a `)`
+# after the subcommand) matches more commits and pushes than were parsed: also run the old
+# check, the branch of the tool's working directory. Quoted text that mentions a commit
+# therefore asks on main.
+old=$(grep -oE '(^|[;&|(`]|[[:space:]])([^[:space:];&|()`]*/)?git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+(commit|push)([[:space:])]|$)' <<<"$norm" | wc -l | tr -d ' ') || old=0
 if (( old > PARSED )); then
   branch=$(cd "$start_dir" 2>/dev/null && git branch --show-current 2>/dev/null) || branch=""
   case "$branch" in main | master) ASK_MAIN="$branch" ;; esac

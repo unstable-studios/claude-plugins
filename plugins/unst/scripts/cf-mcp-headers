@@ -19,8 +19,8 @@
 # hosts need no prompt when the plugin is installed or enabled.
 SERVICE=cf-mcp
 ACCOUNT=cloudflare-readonly
-DOPPLER_PROJECT=dotfiles
-DOPPLER_CONFIG="${CF_MCP_DOPPLER_CONFIG:-base}"
+CF_DOPPLER_PROJECT=dotfiles
+CF_DOPPLER_CONFIG="${CF_MCP_DOPPLER_CONFIG:-base}"
 FILE="${XDG_CONFIG_HOME:-$HOME/.config}/cf-mcp/token"
 case "${CF_MCP_STORE:-$(uname -s)}" in Darwin|keychain) STORE="keychain" ;; *) STORE="file" ;; esac
 
@@ -34,21 +34,23 @@ read_token() {
   fi
 }
 
-# doppler_token: print CF_MCP_TOKEN from Doppler, or say what to run and fail.
+# doppler_token: print CF_MCP_TOKEN from Doppler, or say what to run and fail. Runs in a
+# command substitution, so its trap cleans up when it returns or is interrupted.
 doppler_token() {
   command -v doppler >/dev/null 2>&1 || {
-    echo "cf-mcp-headers: the Doppler CLI isn't installed. Install it, run: doppler login, then try again (or pipe the token to --store-token -)." >&2
+    echo "cf-mcp-headers: the Doppler CLI isn't installed. Run: brew install doppler, then doppler login, then try again (or pipe the token to --store-token -)." >&2
     return 1; }
-  (cd "$HOME" && doppler me --attempts 1 >/dev/null 2>&1) || {
-    echo "cf-mcp-headers: Doppler isn't signed in. Run: doppler login, then try again." >&2
+  err="$(mktemp)" || { echo "cf-mcp-headers: couldn't create a temporary file for Doppler's errors" >&2; return 1; }
+  trap 'rm -f "$err"' EXIT INT TERM
+  (cd "$HOME" && doppler me --attempts 1 >/dev/null 2>"$err") || {
+    echo "cf-mcp-headers: Doppler is signed out or unreachable: $(cat "$err")" >&2
+    echo "If signed out, run: doppler login, then try again." >&2
     return 1; }
-  err="$(mktemp)" || return 1
-  if ! (cd "$HOME" && doppler secrets get CF_MCP_TOKEN --plain -p "$DOPPLER_PROJECT" -c "$DOPPLER_CONFIG" --attempts 1 2>"$err"); then
-    echo "cf-mcp-headers: couldn't read CF_MCP_TOKEN from Doppler project $DOPPLER_PROJECT, config $DOPPLER_CONFIG: $(cat "$err")" >&2
+  if ! (cd "$HOME" && doppler secrets get CF_MCP_TOKEN --plain -p "$CF_DOPPLER_PROJECT" -c "$CF_DOPPLER_CONFIG" --attempts 1 2>"$err"); then
+    echo "cf-mcp-headers: couldn't read CF_MCP_TOKEN from Doppler project $CF_DOPPLER_PROJECT, config $CF_DOPPLER_CONFIG: $(cat "$err")" >&2
     echo "Set CF_MCP_DOPPLER_CONFIG to a config that has it, or pipe the token to --store-token -." >&2
-    rm -f "$err"; return 1
+    return 1
   fi
-  rm -f "$err"
 }
 
 if [ "${1:-}" = --store-token ]; then

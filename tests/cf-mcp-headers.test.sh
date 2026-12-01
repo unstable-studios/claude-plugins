@@ -53,12 +53,20 @@ run --store-token; check "--store-token rejects an odd token" "$RC" 1
 doppler_stub 1 x 0
 run --store-token; check "signed out: exit 1" "$RC" 1
 case "$OUT" in *"doppler login"*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); echo "FAIL signed out: says to run doppler login: $OUT" ;; esac
+stub doppler 'case "$1" in me) echo "Doppler Error: dial tcp: lookup api.doppler.com: no such host" >&2; exit 1 ;; esac; exit 9'
+run --store-token; check "unreachable: exit 1" "$RC" 1
+case "$OUT" in *"signed out or unreachable"*"no such host"*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); echo "FAIL unreachable: keeps Doppler's error: $OUT" ;; esac
+# A DOPPLER_PROJECT / DOPPLER_CONFIG inherited from `doppler run` doesn't change what's read.
+doppler_stub 0 good_TOKEN-1 0
+rm -f "$T/doppler-calls"
+OUT="$(DOPPLER_PROJECT=other DOPPLER_CONFIG=dev CF_MCP_STORE=keychain PATH="$P" HOME="$T/home" sh "$SCRIPT" --store-token 2>&1)"; RC=$?
+check "inherited DOPPLER_* are ignored" "$RC $(grep secrets "$T/doppler-calls" | sed 's/.* -p //')" "0 dotfiles -c base --attempts 1"
 stub doppler 'echo "$(pwd -P) $*" >> "'"$T"'/doppler-calls"; case "$1" in me) exit 0 ;; secrets) echo "Doppler Error: Could not find requested secret: CF_MCP_TOKEN" >&2; exit 1 ;; esac'
 run --store-token; check "key missing: exit 1" "$RC" 1
 case "$OUT" in *"config base"*CF_MCP_DOPPLER_CONFIG*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); echo "FAIL key missing: names the config and the variable: $OUT" ;; esac
 rm -f "$T/bin/doppler"
 run --store-token; check "doppler missing: exit 1" "$RC" 1
-case "$OUT" in *"isn't installed"*"doppler login"*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); echo "FAIL doppler missing: says what to install and run: $OUT" ;; esac
+case "$OUT" in *"isn't installed"*"brew install doppler"*"doppler login"*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); echo "FAIL doppler missing: says what to install and run: $OUT" ;; esac
 check "1Password is never asked" "$([ -e "$T/op-called" ] && echo called)" ""
 
 # --store-token - reads stdin (a machine without Doppler).

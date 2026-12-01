@@ -36,7 +36,8 @@ start_dir=$(jq -r '.cwd // ""' <<<"$input" 2>/dev/null) || exit 0
 [[ -n "$start_dir" ]] || start_dir=$PWD
 
 # Nothing that could be a commit or push, even with quotes, `$` and backslashes removed: done.
-norm=${command//[\'\"\\\$]/}
+# (tr, not ${command//[...]/}: bash 3.2 takes ~30 s for that on a 15,000-character command.)
+norm=$(printf '%s' "$command" | tr -d "'\"\\\\\$")
 case "$norm" in *git*) ;; *) exit 0 ;; esac
 case "$norm" in *commit*|*push*) ;; *) exit 0 ;; esac
 

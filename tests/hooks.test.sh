@@ -168,13 +168,16 @@ big=$(awk 'BEGIN { for (i = 0; i < 4000; i++) printf "- line %d: commit and push
 long3=$(printf 'git commit -F - <<'"'"'EOF'"'"'\n%s\nEOF' "$big")
 long1=$(printf 'git commit -F - <<'"'"'EOF'"'"'\n%s\nEOF\ngh pr create --body "%s"' "$body" "$body")
 long2=$(printf 'git commit -m "$(cat <<'"'"'EOF'"'"'\n%s\nEOF\n)" && git push -u origin HEAD' "$body")
+# The JSON is built from stdin: Linux caps one argument at 128 KB, so `jq --arg` can't take it.
 for long in "$long3" "$long1" "$long2"; do
+  json=$(printf '%s' "$long" | jq -Rsc '{tool_input: {command: .}}')
+  check "guard: ${#long}-character command JSON built" "$(jq -r '.tool_input.command | length' <<<"$json")" "${#long}"
   start=$(date +%s)
-  in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$long")"
+  in_dir "$T/feat" hook guard-main-branch.sh "$json"
   secs=$(( $(date +%s) - start ))
   check "guard silent: ${#long}-character command on a branch" "$RC:$OUT" "0:"
   if [ "$secs" -le 2 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL guard: ${#long}-character command took ${secs}s"; fi
-  in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$long")"
+  in_dir "$T/main" hook guard-main-branch.sh "$json"
   check "guard asks: ${#long}-character command on main" "$(decision)" ask
 done
 

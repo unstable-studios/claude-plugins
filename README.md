@@ -41,6 +41,31 @@ File-specific rules (frontend, Node, Cloudflare, GitHub Actions) aren't in the p
 have no rules component, and skills with `paths` globs didn't load on matching files in an eval,
 so the rules stay in the dotfiles' `~/.claude/rules`.
 
+`guard-main-branch` asks before a Bash command could write to `main` or `master`. It doesn't
+model bash's control flow; it collects every directory a commit could run in:
+
+- Triggers: `git commit`, `push`, `merge`, `cherry-pick`, `revert`, `am`, `pull`, `subtree`,
+  `submodule foreach` and inline aliases (`git -c alias.ci=commit ci`). `pull --ff-only` and
+  pushes that only delete other branches don't count, so the post-merge cleanup
+  (`git checkout main && git pull --ff-only && git push origin --delete feat`) is silent.
+- Candidates: the tool's working directory; every `cd`/`pushd`, `env --chdir`/`env -C` and
+  `sudo -D`/`sudo --chdir` target anywhere in the command; each git's `-C` chain, `--git-dir`,
+  `--work-tree`, `GIT_DIR` and `GIT_WORK_TREE`. `~` and `$HOME` are expanded.
+- It reads commands in `$( )`, `<( )`, `>( )`, backticks, the argument of `-c` (`sh -c`,
+  `su -c`), `env -S`, after `eval` and `watch`, here-documents fed to a shell, and `$( )` and
+  backticks in unquoted here-documents.
+- It asks when any candidate is on `main` or `master`; a push names `main` (`HEAD:main`,
+  `heads/main`, a glob, `--all`, `--mirror`, or no refspec with an upstream on `main`); a
+  `git switch`/`checkout` to `main`, `master` or `-` comes before a commit; `find -execdir`
+  runs git; a target has a `$` other than `$HOME`, a backtick or a glob, or is `cd -`, `popd`,
+  a bare `pushd`, or not there yet; or text it can't read as a command (a comment, a here-document
+  body, a quoted string) has a commit that names another directory. The reason names what it
+  couldn't work out.
+- A command that `cd`s from a `main` checkout into a feature checkout asks, by design.
+- Not covered: git aliases from config (`git ci`), shell functions, and scripts or programs
+  that run git themselves (`make`, npm scripts, `ssh host git push`). A crash or timeout lets
+  the command through.
+
 `post-edit-lint` runs a project's own `node_modules/.bin/eslint`, whose `eslint.config.*` is
 JavaScript, without a permission prompt, so it only does that for files inside the session's
 folder (`CLAUDE_PROJECT_DIR`), by resolved path, in org repos:

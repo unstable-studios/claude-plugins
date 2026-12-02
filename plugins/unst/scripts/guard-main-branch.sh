@@ -5,26 +5,21 @@
 # A guardrail against mistakes, not a sandbox: when in doubt it asks, it never blocks.
 #
 # It doesn't model bash's control flow. It collects every directory a commit could run in
-# and asks if any of them is on main or master:
-# - Triggers: git commit, push, merge, cherry-pick, revert, am and pull, found by the old
-#   pattern (`git [options] <subcommand>`) on the command with quotes, `$` and backslashes
-#   removed, so quoting, `$'...'`, `sh -c '...'`, `eval "..."` and here-documents count too.
-# - Base directories: the tool's working directory and every `cd`/`pushd` target anywhere in
-#   the command, at any position or nesting, plus `env --chdir`/`env -C` and
-#   `sudo -D`/`sudo --chdir` targets. A relative target is tried against every base so far.
-# - Per git invocation (any word whose last path part is `git`, also inside quoted strings,
-#   `$( )`, `<( )`, `>( )` and backticks): `-C` (repeated ones compose, from every base),
-#   `--git-dir`, `--work-tree`, and GIT_DIR / GIT_WORK_TREE anywhere in the command
-#   (`export GIT_DIR=...` too); without -C, the base directories.
-# - `~` and `$HOME` are expanded. Any other `$`, backtick or glob in a target, `cd -`, `popd`,
-#   a bare `pushd`, or a target that doesn't exist (an earlier command may create it): ask.
-# It also asks when a push names main or master as its destination (`HEAD:main`,
-# `feat:refs/heads/main`, `main`, `--all`, `--mirror`), and when a git switch or checkout
-# names main, master or `-`. It stays silent only when every candidate is on another branch
-# (or isn't a repo) and nothing names main. Mixed commands (`cd ../feat && git commit` from a
-# main checkout) ask, by design.
-# Not covered: git aliases (`git ci`), shell functions and scripts or programs that run git
-# themselves (make, npm scripts).
+# and asks if any of them is on main or master. README.md, "guard-main-branch", lists the
+# rules and what isn't covered. In short:
+# - Triggers: git commit, push, merge, cherry-pick, revert, am, pull, subtree, submodule
+#   foreach, and inline aliases (`-c alias.ci=commit ci`). `pull --ff-only` and pushes that
+#   only delete other branches don't count.
+# - Base directories: the tool's cwd and every cd/pushd, env --chdir/-C and sudo -D/--chdir
+#   target anywhere in the command; relative ones tried against every base, as physical
+#   paths, deduplicated. Per git invocation: its -C chain from every base, --git-dir,
+#   --work-tree, GIT_DIR / GIT_WORK_TREE.
+# - Commands are read in $( ), <( ), >( ), backticks, the argument of -c (sh -c, su -c ...),
+#   env -S, after eval and watch, here-documents fed to a shell, and $( ) and backticks in
+#   unquoted here-documents.
+# - It also asks for a push to main (refspec, glob, --all/--mirror, or an upstream that is
+#   main), a switch to main followed by a commit, find -execdir, anything it can't resolve,
+#   and text it can't read as a command that has a commit naming another directory.
 # If the script crashes or times out, the command goes ahead (no `onFailure: "block"`).
 # Needs jq and awk. Bash 3.2 compatible (macOS /bin/bash).
 set -euo pipefail

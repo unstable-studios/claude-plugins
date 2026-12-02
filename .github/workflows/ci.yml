@@ -28,6 +28,13 @@ jobs:
       pull-requests: read
     uses: unstable-studios/.github/.github/workflows/release-pr-check.yml@main
 
+  # THROWAWAY (never merged): calls the shared check unconditionally to exercise its inner condition.
+  release-check-inner:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: unstable-studios/.github/.github/workflows/release-pr-check.yml@fix/release-pr-identity
+
   validate:
     name: Validate (claude plugin validate, JSON)
     runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}

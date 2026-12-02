@@ -50,6 +50,7 @@ For each issue:
    - Tailscale between machines at home goes through a relay: use the LAN address
      (`echo-macaroni.local`) for big copies. LAN SSH to echo-macaroni uses the 1Password key
      and fails while 1Password is locked; fall back to Tailscale then.
+
    Never put a credential into a file to get past a missing one (no npmrc or token file from
    `gh auth token`): open the PR and let CI be the test host, and say so in the test plan.
 5. Push and open the PR: summary, test plan, `Closes #N`, stack parent named in the body. For
@@ -89,11 +90,15 @@ Rules:
   - Testers: "Run no tests, builds, installs, scripts or repo copies on this Mac, and no sudo
     on any host. Run tests in a worktree of the host's clone on echo-turbine or echo-macaroni,
     or leave them to CI, and report every host clone and worktree you used (made this run, or
-    already there and on which branch)." Give testers the host quirks from step 4 too,
-    especially that echo-macaroni over Tailscale SSH always exits 0 (append `; echo "rc: $?"`
-    and read that).
-  Subagents can't see their own permission prompts: have each return the commands it ran that
-  touched other hosts, credentials or deletions, and put them in your report.
+    already there and on which branch). Never put a credential into a file to get past a
+    missing one (no npmrc or token file from `gh auth token`); when a host can't install or
+    fetch, stop and say so, and CI is the test host. Use the ssh config's shared ControlMaster
+    and poll a host no faster than every 15–20 s." Give testers the host quirks from step 4
+    too, especially that echo-macaroni over Tailscale SSH always exits 0 (append
+    `; echo "rc: $?"` and read that).
+  - All of them: tell each to return the commands it ran that touched other hosts,
+    credentials or deletions; put those in your report. (Subagents can't see their own
+    permission prompts.)
 - Don't edit `~/src/blockers.md`. Report environmental conditions that block work (networking,
   host setup, missing tooling or access, platform limits, recurring permission denials) to the
   orchestrator, with what you saw and what you think the cause is. Report the cause, not the

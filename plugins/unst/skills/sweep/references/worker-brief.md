@@ -93,12 +93,12 @@ Rules:
     already there and on which branch). Never put a credential into a file to get past a
     missing one (no npmrc or token file from `gh auth token`); when a host can't install or
     fetch, stop and say so, and CI is the test host. Use the ssh config's shared ControlMaster
-    and poll a host no faster than every 15-20 s." Give testers the host quirks from step 4
+    and poll a host no faster than every 15–20 s." Give testers the host quirks from step 4
     too, especially that echo-macaroni over Tailscale SSH always exits 0 (append
     `; echo "rc: $?"` and read that).
-  - All of them: subagents can't see their own permission prompts, so have each return the
-    commands it ran that touched other hosts, credentials or deletions, and put them in your
-    report.
+  - All of them: tell each to return the commands it ran that touched other hosts,
+    credentials or deletions; put those in your report. (Subagents can't see their own
+    permission prompts.)
 - Don't edit `~/src/blockers.md`. Report environmental conditions that block work (networking,
   host setup, missing tooling or access, platform limits, recurring permission denials) to the
   orchestrator, with what you saw and what you think the cause is. Report the cause, not the

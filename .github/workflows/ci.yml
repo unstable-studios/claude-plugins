@@ -21,7 +21,7 @@ env:
 
 jobs:
   release-check:
-    if: startsWith(github.head_ref, 'release-please') || github.actor == 'release-please[bot]'
+    if: github.event_name == 'pull_request' && (startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'unstable-studios-release[bot]' && github.event.pull_request.head.repo.full_name == github.repository)
     # The reusable workflow reads the PR with github.token (gh pr diff).
     permissions:
       contents: read

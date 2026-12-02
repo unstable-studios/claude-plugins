@@ -175,11 +175,17 @@ done
 printf '#!/bin/sh\n( sleep 9; echo "// late" >> "%s/lint/a.ts" ) &\nwait\n' "$T" > "$T/lint/node_modules/.bin/eslint"
 hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" LINT_SECONDS=9
 check "lint: LINT_SECONDS=9 is clamped to 7" "$(jq -r .hookSpecificOutput.additionalContext <<<"$OUT" 2>/dev/null)" "$(stopped 7)"
-# 0 means 1 (stopped at 1 s, or skipped silently when the budget is already spent): never 0 s.
-cp "$T/stub-spawn" "$T/lint/node_modules/.bin/eslint"
-hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" LINT_SECONDS=0
-case "$OUT" in "" | *"stopped 1 s after"*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); echo "FAIL lint: LINT_SECONDS=0 is clamped to 1: $OUT" ;; esac
 sleep 4
+# 0 means 1: the fixer gets to run. At 1, whole-second SECONDS can already read 1 when the
+# fixer starts (then it's skipped), so try up to 3 times; at 0 it could never run.
+cp "$T/eslint-recording" "$T/lint/node_modules/.bin/eslint"
+rm -f "$T/eslint-args"
+for _ in 1 2 3; do
+  hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" LINT_SECONDS=0
+  [ -e "$T/eslint-args" ] && break
+done
+check "lint: LINT_SECONDS=0 is clamped to 1 and runs" "$([ -e "$T/eslint-args" ] && echo ran)" ran
+rm -f "$T/eslint-args"
 # An exported SECONDS doesn't eat the budget: the hook counts from its own start.
 cp "$T/eslint-recording" "$T/lint/node_modules/.bin/eslint"
 rm -f "$T/eslint-args"

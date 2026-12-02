@@ -64,7 +64,8 @@ folder (`CLAUDE_PROJECT_DIR`), by resolved path, in org repos:
   are clamped, and a non-number means 7) the group gets TERM, and KILL a second later, so the
   hook ends within about 8-9 s, under its 10-second timeout. Claude gets a note when a fixer
   changed the file or was stopped. If the budget is spent before a fixer starts, it's skipped
-  without a note.
+  without a note. `SECONDS` counts whole wall-clock seconds, so at `LINT_SECONDS=1` the budget is
+  often spent before the fixer starts; use 2 or more.
 
 All hooks that read their input with `jq` exit quietly when it's missing.
 

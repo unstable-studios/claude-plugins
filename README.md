@@ -34,7 +34,7 @@ Or in settings, with `extraKnownMarketplaces` and `enabledPlugins`:
 | Skills | `apple-app`, `coding-rules`, `deck-copy`, `new-repo`, `next`, `pr`, `reviews`, `sweep`, `ui-copy` |
 | Conventions | `skills/conventions/SKILL.md`, added to the context of every session (`SessionStart`) and subagent (`SubagentStart`) |
 | Agents | `architect`, `debugger`, `docs`, `refactorer`, `reviewer`, `security`, `tester`, `ux-reviewer` |
-| Hooks | `guard-main-branch` (asks before a commit or push on `main`/`master`), `nudge-speckit` (once per session) and `nudge-echo-libs` (advisory context for Claude before an edit; silent when `CI` is set), `post-edit-lint` (fixes the edited file before Claude's next step, each fixer stopped 7 s after the hook starts; see below), `session-conventions` |
+| Hooks | `guard-main-branch` (asks when any directory a git commit, push, merge, cherry-pick, revert, am or pull in the command could run in is on `main`/`master`, or a push names `main`; if it crashes or times out, the command goes ahead), `nudge-speckit` (once per session) and `nudge-echo-libs` (advisory context for Claude before an edit; silent when `CI` is set), `post-edit-lint` (fixes the edited file before Claude's next step, each fixer stopped 7 s after the hook starts; see below), `session-conventions` |
 | MCP | `cloudflare`: Cloudflare's API server, read-only through its token |
 
 File-specific rules (frontend, Node, Cloudflare, GitHub Actions) aren't in the plugin. Plugins

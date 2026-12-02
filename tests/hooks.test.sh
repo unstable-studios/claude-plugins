@@ -20,21 +20,163 @@ repo() { git init -q -b "$2" "$1" && git -C "$1" -c user.email=t@example.com -c 
 repo "$T/main" main
 repo "$T/feat" feat/x
 cmd() { jq -cn --arg c "$1" '{tool_input: {command: $c}}'; }
-in_dir "$T/main" hook guard-main-branch.sh "$(cmd 'git commit -m x')"
-check "guard: commit on main exits 0" "$RC" 0
-check "guard: commit on main asks" "$(jq -r .hookSpecificOutput.permissionDecision <<<"$OUT")" ask
-in_dir "$T/main" hook guard-main-branch.sh "$(cmd 'git -C . push origin HEAD')"
-check "guard: git -C push on main asks" "$(jq -r .hookSpecificOutput.permissionDecision <<<"$OUT")" ask
-in_dir "$T/main" hook guard-main-branch.sh "$(cmd 'echo hi && git push')"
-check "guard: chained push on main asks" "$(jq -r .hookSpecificOutput.permissionDecision <<<"$OUT")" ask
-in_dir "$T/main" hook guard-main-branch.sh "$(cmd 'git status')"
-check "guard: git status on main is silent" "$RC:$OUT" "0:"
-in_dir "$T/feat" hook guard-main-branch.sh "$(cmd 'git commit -m x')"
-check "guard: commit on a branch is silent" "$RC:$OUT" "0:"
+decision() { jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$OUT" 2>/dev/null || echo "invalid: $OUT"; }
+# guard_asks <from> <label> <command> / guard_silent: run from $T/<from>.
+guard_asks() { in_dir "$T/$1" hook guard-main-branch.sh "$(cmd "$3")"; check "guard asks: $2" "$RC:$(decision)" "0:ask"; }
+guard_silent() { in_dir "$T/$1" hook guard-main-branch.sh "$(cmd "$3")"; check "guard silent: $2" "$RC:$OUT" "0:"; }
+guard_asks main "commit on main" 'git commit -m x'
+guard_asks main "git -C . push on main" 'git -C . push origin HEAD'
+guard_asks main "chained push on main" 'echo hi && git push'
+guard_silent main "git status on main" 'git status'
+guard_silent main "git log --grep commit on main" 'git log --grep commit'
+guard_silent feat "commit on a branch" 'git commit -m x'
+guard_silent feat "push of the branch to its own remote branch" 'git push -u origin HEAD'
+guard_silent feat "push naming the branch" 'git push origin feat/x'
+guard_silent feat "push HEAD:feat/x" 'git push origin HEAD:feat/x'
 in_dir "$T" hook guard-main-branch.sh "$(cmd 'git commit -m x')"
 check "guard: outside a repo is silent" "$RC:$OUT" "0:"
 in_dir "$T/main" hook guard-main-branch.sh 'not json'
 check "guard: bad input exits 0" "$RC" 0
+
+# Forms that name the target repo directly (-C, --git-dir, GIT_DIR=): from the other checkout,
+# ask when the target is main, silent when it's a branch.
+direct=(
+  'git -C @R@ commit -m x'
+  '/usr/bin/git -C @R@ commit -m x'
+  'git --no-pager -C @R@ commit -m x'
+  'git -c user.name=t -p -C @R@ push origin HEAD'
+  'git -C @T@ -C @N@ commit -m x'
+  'git -C @T@ -C @N@/. -C ../@N@ push'
+  'git --git-dir=@R@/.git --work-tree=@R@ commit -m x'
+  'git --git-dir @R@/.git push'
+  'GIT_DIR=@R@/.git git commit -m x'
+  'env GIT_PAGER=cat git -C @R@ commit -m x'
+  'echo "$(git -C @R@ commit -m x)"'
+  'x=`git -C @R@ push`'
+  'tee >(git -C @R@ commit -m x) </dev/null'
+  '(( n = 1 << 2 )); git -C @R@ commit -m x'
+  'echo $(( 1 << 2 )); git -C @R@ push'
+  'find . -name x -exec git -C @R@ commit \;'
+)
+# Forms that move into the target with cd: the start directory is a candidate too, so they ask
+# from a main checkout whatever the target, and from a branch checkout when the target is main.
+viacd=(
+  'cd @R@ && git commit -m x'
+  'cd @T@; cd @N@; git push'
+  'cd @R@; git --no-pager push 2>&1 | tail -n 5'
+  '(cd @R@ && git commit -m x)'
+  'bash -c "cd @R@ && git commit -m x"'
+  'cd @R@ && git add a && git commit -m "fix: x" && git push -u origin HEAD'
+  'pushd @R@ && git commit -m x'
+)
+sub() { local c=${1//@R@/$T/$2}; c=${c//@N@/$2}; printf '%s' "${c//@T@/$T}"; }
+for f in "${direct[@]}"; do
+  guard_asks feat "direct, main target: $f" "$(sub "$f" main)"
+  guard_silent main "direct, branch target: $f" "$(sub "$f" feat)"
+done
+for f in "${viacd[@]}"; do
+  guard_asks feat "cd, main target: $f" "$(sub "$f" main)"
+  guard_asks main "cd from a main checkout: $f" "$(sub "$f" feat)"
+  guard_silent feat "cd between branches: $f" "$(sub "$f" feat)"
+done
+# The tool's cwd from the hook input wins over the hook's own directory.
+in_dir "$T/feat" hook guard-main-branch.sh "$(jq -cn --arg d "$T/main" '{cwd: $d, tool_input: {command: "git commit -m x"}}')"
+check "guard: uses the input's cwd" "$(decision)" ask
+in_dir "$T/main" hook guard-main-branch.sh "$(jq -cn --arg d "$T/feat" '{cwd: $d, tool_input: {command: "git commit -m x"}}')"
+check "guard: input cwd on a branch is silent" "$RC:$OUT" "0:"
+
+# Every cd target counts, wherever it is: no control flow is modeled (#21's review repros).
+for c in "(cd $T/main && git status); git commit -m x" "cd $T/main & git commit -m x" "cd $T/main | git commit -m x" \
+  "test -n \"\$CI\" && cd $T/main; git commit -m x" "cd $T/feat || cd $T/main; git commit -m x" \
+  "cd $T/main || exit 1; git commit -m x" \
+  "$(printf 'test -n "$CI" &&\ncd ../main\ngit commit')" "$(printf 'echo x |\ncd ../main\ngit commit')" \
+  "$(printf 'true &&\nls\ncd ../main\ngit commit')" \
+  'if [ -n "$X" ]; then cd ../main; fi; git commit' 'case x in x) cd ../main ;; esac; git commit' \
+  '(case x in x) cd ../main ;; esac); git commit' 'for d in x; do cd ../main; done; git commit' \
+  '{ cd ../main; } & git commit' '{ cd ../main; } | cat; git commit' 'f() { cd ../main; }; git commit' \
+  "((cd $T/feat) && git -C $T/main push)"; do
+  guard_asks feat "a cd or -C to main anywhere: $c" "$c"
+done
+guard_asks main "a here-document script plus a parsed push" "$(printf "bash <<'EOF'\ngit commit -m x\nEOF\n(cd ../feat && git push)")"
+guard_asks feat "a bare pushd" 'pushd && git commit -m x'
+
+# #24: pushes that name main, a switch to main, export GIT_DIR, env/sudo directories, other
+# commit-making subcommands, and scripts in strings.
+for c in 'git push origin HEAD:main' 'git push origin feat/x:main' 'git push origin +HEAD:refs/heads/main' \
+  'git push origin main' 'git push origin master' 'git push --all origin' 'git push --mirror origin' \
+  'git switch main && git merge --ff-only feat/x && git push' 'git checkout main; git commit -m x' \
+  "export GIT_DIR=$T/main/.git; git commit -m x" "GIT_DIR=$T/main/.git; export GIT_DIR; git commit -m x" \
+  "sudo -D $T/main git commit -m x" "sudo --chdir=$T/main git commit -m x" \
+  "env --chdir=$T/main git commit -m x" "env -C $T/main git commit -m x" \
+  "xargs -I{} sh -c 'cd $T/main && git commit -m x'" "find . -exec sh -c 'git -C $T/main push' \\;" \
+  "eval \"cd $T/main; git commit -m x\"" "watch \"git -C $T/main push\"" "su -c \"git -C $T/main commit\"" \
+  "dash -c 'git -C $T/main commit -m x'"; do
+  guard_asks feat "#24: $c" "$c"
+done
+for s in merge cherry-pick revert am pull; do
+  guard_asks main "git $s on main" "git $s x"
+  guard_silent feat "git $s on a branch" "git $s x"
+done
+guard_silent feat "xargs git commit on a branch" 'xargs git commit -m x'
+guard_asks main "xargs git commit on main" 'xargs git commit -m x'
+# A flat command with many substitutions and a push stays silent on a branch.
+flat='git push'; for _ in $(seq 1 120); do flat="echo \$(true); $flat"; done
+guard_silent feat "120 flat substitutions and a push" "$flat"
+# Nesting past what it reads, with a commit inside: asks.
+deep='git -C . commit -m x'; for _ in $(seq 1 105); do deep="echo \$($deep)"; done
+guard_asks feat "nesting past the cap with a commit in it" "$deep"
+
+# Text that only mentions a commit: comments and here-document bodies aren't read as commands;
+# from a branch they're silent even when they name main. Quoted strings may be scripts, so
+# they're read: naming main, they ask.
+for c in "git status # then git -C $T/main commit" \
+  "$(printf 'cat <<EOF\ngit -C %s/main commit -m x\nEOF' "$T")" "$(printf 'cat <<-"END"\n\tgit -C %s/main push\n\tEND\necho done' "$T")"; do
+  guard_silent feat "not a command: $c" "$c"
+done
+for c in "echo \"git -C $T/main commit -m x\"" "printf '%s' 'git -C $T/main push'"; do
+  guard_asks feat "a quoted string naming main: $c" "$c"
+done
+for c in 'echo "git commit -m x"' "printf '%s' 'git push'" 'git status # then git commit' "$(printf 'cat <<EOF\ngit commit -m x\nEOF')"; do
+  guard_asks main "mentions on main: $c" "$c"
+  guard_silent feat "mentions on a branch: $c" "$c"
+done
+guard_asks main "an unparsed match next to a parsed one" "git -C $T/feat commit -m x # and git commit"
+guard_asks main "a commit after a here-document" "$(printf 'cat > f <<EOF\nx\nEOF\ngit commit -m x')"
+# Quoting or escaping doesn't get past it.
+for c in 'g""it commit -m x' "'git' commit -m x" 'git co\mmit -m x' 'g\it "push"' "\$'git' commit -m x"; do
+  guard_asks main "quoted words: $c" "$c"
+done
+# ~ and $HOME are expanded; other $, globs, cd -, popd and missing directories ask.
+for c in 'git --git-dir ~/main/.git --work-tree ~/main commit -m x' 'git --git-dir=~/main/.git push' \
+  'GIT_DIR=~/main/.git git commit -m x' 'git -C $HOME/main push' "\$'git' -C $T/main commit -m x" "git -C $T/main \$'commit' -m x"; do
+  in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$c")" HOME="$T"
+  check "guard asks: expands: $c" "$(decision)" ask
+done
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd 'GIT_DIR=~/feat/.git git commit -m x')" HOME="$T"
+check "guard silent: GIT_DIR=~ on a branch" "$RC:$OUT" "0:"
+for c in 'git -C "$REPO" commit -m x' 'cd "$(mktemp -d)" && git commit -m x' 'cd - && git push' 'popd && git push' \
+  'git -C ~nobody/x commit' "git -C $T/missing commit -m x" "mkdir -p $T/new && git -C $T/new commit -m x" \
+  "git clone -q $T/main $T/new2 && cd $T/new2 && git push" "git clone -q $T/main $T/m && GIT_DIR=$T/m/.git git commit -m x"; do
+  guard_asks feat "unknown target: $c" "$c"
+done
+guard_silent feat "unknown target but no commit" 'git -C "$HOME/nowhere-at-all" status'
+
+# Long commands stay fast: a ~275 KB here-document, a 200-line -F here-document plus a PR body,
+# and Claude's -m "$(cat <<'EOF' ... EOF)" form.
+body=$(for i in $(seq 1 200); do echo "- line $i: commit and push the git change, \"quoted\" (with parens) and \$vars"; done)
+big=$(awk 'BEGIN { for (i = 0; i < 4000; i++) printf "- line %d: commit and push the git change, (parens) and $vars here\n", i }')
+long3=$(printf 'git commit -F - <<'"'"'EOF'"'"'\n%s\nEOF' "$big")
+long1=$(printf 'git commit -F - <<'"'"'EOF'"'"'\n%s\nEOF\ngh pr create --body "%s"' "$body" "$body")
+long2=$(printf 'git commit -m "$(cat <<'"'"'EOF'"'"'\n%s\nEOF\n)" && git push -u origin HEAD' "$body")
+for long in "$long3" "$long1" "$long2"; do
+  start=$(date +%s)
+  in_dir "$T/feat" hook guard-main-branch.sh "$(cmd "$long")"
+  secs=$(( $(date +%s) - start ))
+  check "guard silent: ${#long}-character command on a branch" "$RC:$OUT" "0:"
+  if [ "$secs" -le 2 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL guard: ${#long}-character command took ${secs}s"; fi
+  in_dir "$T/main" hook guard-main-branch.sh "$(cmd "$long")"
+  check "guard asks: ${#long}-character command on main" "$(decision)" ask
+done
 
 # ---- nudge-speckit ----
 # nudge_ctx: the additionalContext of the one PreToolUse JSON object in OUT (stdout and

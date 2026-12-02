@@ -68,6 +68,21 @@ rm -f "$T/bin/doppler"
 run --store-token; check "doppler missing: exit 1" "$RC" 1
 case "$OUT" in *"isn't installed"*"brew install doppler"*"doppler login"*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); echo "FAIL doppler missing: says what to install and run: $OUT" ;; esac
 check "1Password is never asked" "$([ -e "$T/op-called" ] && echo called)" ""
+# The temp file for Doppler's errors is removed, on success and on failure; a failing mktemp
+# says so.
+mkdir -p "$T/tmp"
+doppler_stub 0 good_TOKEN-1 0
+stub security 'if [ "$1" = -i ]; then cat > /dev/null; else echo good_TOKEN-1; fi'
+OUT="$(TMPDIR="$T/tmp" CF_MCP_STORE=keychain PATH="$P" HOME="$T/home" sh "$SCRIPT" --store-token 2>&1)"; RC=$?
+check "temp file removed after a store" "$RC $(ls -A "$T/tmp" | wc -l | tr -d ' ')" "0 0"
+doppler_stub 1 x 0
+OUT="$(TMPDIR="$T/tmp" CF_MCP_STORE=keychain PATH="$P" HOME="$T/home" sh "$SCRIPT" --store-token 2>&1)"; RC=$?
+check "temp file removed after a failure" "$RC $(ls -A "$T/tmp" | wc -l | tr -d ' ')" "1 0"
+doppler_stub 0 good_TOKEN-1 0
+stub mktemp 'exit 1'
+run --store-token; check "mktemp failure: exit 1" "$RC" 1
+case "$OUT" in *"couldn't create a temporary file"*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); echo "FAIL mktemp failure: says so: $OUT" ;; esac
+rm -f "$T/bin/mktemp"
 
 # --store-token - reads stdin (a machine without Doppler).
 stub security 'echo "$*" >> "'"$T"'/argv2"; if [ "$1" = -i ]; then cat > /dev/null; else echo piped_TOKEN; fi'

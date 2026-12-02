@@ -10,6 +10,7 @@
 # when a fixer changed the file, since the file on disk no longer matches its edit, or when a
 # fixer was stopped.
 set -euo pipefail
+SECONDS=0   # bash would start from an exported SECONDS
 LINT_SECONDS=${LINT_SECONDS:-7}
 case "$LINT_SECONDS" in "" | *[!0-9]*) LINT_SECONDS=7 ;; esac
 LINT_SECONDS=$((10#$LINT_SECONDS))
@@ -23,14 +24,17 @@ cleanup() {
   if [[ -n "$MARK" ]]; then rm -f "$MARK"; fi
 }
 trap cleanup EXIT
-trap 'exit 143' TERM INT HUP
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
 
 # limited <cmd...>: run cmd in its own process group, killing the group LINT_SECONDS after the
-# hook started (there's no `timeout` on macOS). Sets KILLED=1 when the fixer was stopped.
+# hook started (there's no `timeout` on macOS). Sets KILLED=1 when the fixer was stopped. When
+# the budget is already spent, the fixer doesn't run and nothing is said.
 limited() {
   local pid rc=0 budget=$(( LINT_SECONDS - SECONDS ))
-  if (( budget < 0 )); then budget=0; fi
   KILLED=0
+  if (( budget <= 0 )); then return 0; fi
   MARK=$(mktemp "${TMPDIR:-/tmp}/post-edit-lint.XXXXXX") || MARK=""
   if command -v perl >/dev/null 2>&1; then
     perl -e 'setpgrp(0, 0); exec { $ARGV[0] } @ARGV or exit 127' -- "$@" &
@@ -165,7 +169,7 @@ esac
 after=$(cksum <"$file" 2>/dev/null) || after=""
 msg=""
 if [[ -n "$fixer" && "$KILLED" == 1 ]]; then
-  msg="post-edit-lint: $fixer was stopped after $LINT_SECONDS s; $file was not linted."
+  msg="post-edit-lint: $fixer was stopped $LINT_SECONDS s after the hook started; $file was not linted."
 elif [[ -n "$fixer" && -n "$before" && "$after" != "$before" ]]; then
   msg="post-edit-lint: $fixer changed $file after this edit, so the file on disk differs from the edit's result."
 fi

@@ -41,7 +41,9 @@ doppler_token() {
     echo "cf-mcp-headers: the Doppler CLI isn't installed. Run: brew install doppler, then doppler login, then try again (or pipe the token to --store-token -)." >&2
     return 1; }
   err="$(mktemp)" || { echo "cf-mcp-headers: couldn't create a temporary file for Doppler's errors" >&2; return 1; }
-  trap 'rm -f "$err"' EXIT INT TERM
+  trap 'rm -f "$err"' EXIT
+  trap 'rm -f "$err"; exit 130' INT
+  trap 'rm -f "$err"; exit 143' TERM
   (cd "$HOME" && doppler me --attempts 1 >/dev/null 2>"$err") || {
     echo "cf-mcp-headers: Doppler is signed out or unreachable: $(cat "$err")" >&2
     echo "If signed out, run: doppler login, then try again." >&2
@@ -54,7 +56,7 @@ doppler_token() {
 }
 
 if [ "${1:-}" = --store-token ]; then
-  if [ "${2:-}" = - ]; then IFS= read -r token || [ -n "$token" ]; else token="$(doppler_token)" || exit 1; fi
+  if [ "${2:-}" = - ]; then IFS= read -r token || [ -n "$token" ]; else token="$(doppler_token)" || exit $?; fi
   # A Cloudflare token is letters, digits, - and _, so it's safe unquoted below and in JSON.
   valid "$token" || { echo "cf-mcp-headers: unexpected token format" >&2; exit 1; }
   if [ "$STORE" = keychain ]; then

@@ -11,12 +11,12 @@
 #   foreach, and inline aliases (`-c alias.ci=commit ci`). `pull --ff-only` and pushes that
 #   only delete other branches don't count.
 # - Base directories: the tool's cwd and every cd/pushd, env --chdir/-C and sudo -D/--chdir
-#   target anywhere in the command; relative ones tried against every base, as physical
-#   paths, deduplicated. Per git invocation: its -C chain from every base, --git-dir,
+#   target anywhere in the command; relative ones tried against every base, resolved
+#   logically like bash's cd, deduplicated by physical path. Per git invocation: its -C chain from every base, --git-dir,
 #   --work-tree, GIT_DIR / GIT_WORK_TREE.
-# - Commands are read in $( ), <( ), >( ), backticks, the argument of -c (sh -c, su -c ...),
-#   env -S, after eval and watch, here-documents fed to a shell, and $( ) and backticks in
-#   unquoted here-documents.
+# - Commands are read in $( ), <( ), >( ), backticks, the argument of a shell's -c (sh -c,
+#   bash -ce, su -c ...), env -S, after eval and watch, here-documents and here-strings fed to
+#   a shell, and $( ) and backticks in unquoted here-documents.
 # - It also asks for a push to main (refspec, glob, --all/--mirror, or an upstream that is
 #   main), a switch to main followed by a commit, find -execdir, anything it can't resolve,
 #   and text it can't read as a command that has a commit naming another directory.
@@ -30,17 +30,19 @@ command=$(jq -r '.tool_input.command // ""' <<<"$input" 2>/dev/null) || exit 0
 start_dir=$(jq -r '.cwd // ""' <<<"$input" 2>/dev/null) || exit 0
 [[ -n "$start_dir" ]] || start_dir=$PWD
 
-# The command with backslash-newlines joined, then quotes, `$` and backslashes removed (awk and
-# tr: bash 3.2's ${x//...} is slow on long strings).
-norm=$(printf '%s' "$command" | awk 'BEGIN { RS = "\036" } { gsub(/\\\n/, ""); printf "%s", $0 }' | tr -d "'\"\\\\\$")
+# The command with backslash-newlines joined and `\n` turned into newlines (printf strings piped
+# to a shell), then quotes, `$` and backslashes removed (awk and tr: bash 3.2's ${x//...} is
+# slow on long strings).
+norm=$(printf '%s' "$command" | awk 'BEGIN { RS = "\036" } { gsub(/\\\n/, ""); gsub(/\\n/, "\n"); printf "%s", $0 }' | tr -d "'\"\\\\\$")
 TRIGGERS='commit|push|merge|cherry-pick|revert|am|pull|subtree|submodule'
 # Early exit: no line has `git` followed by a trigger word.
 grep -qE "git.*($TRIGGERS)" <<<"$norm" || exit 0
-# The strict pattern, counted for the fallback: `git [options] <trigger>`.
-old_re='(^|[;&|(`{]|[[:space:]])([^[:space:];&|()`]*/)?git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+('"$TRIGGERS"')([[:space:]);&|`<>]|$)'
-old_matches=$(grep -oE "$old_re" <<<"$norm") || old_matches=""
-old=0
-if [[ -n "$old_matches" ]]; then old=$(printf '%s\n' "$old_matches" | wc -l | tr -d ' '); fi
+# The fallback count: each `git` followed, before the next `git` on its line, by a trigger word.
+old=$(awk -v t="$TRIGGERS" '{ n = split($0, p, "git"); for (k = 2; k <= n; k++) if (p[k] ~ "(^|[^A-Za-z-])(" t ")([^A-Za-z-]|$)") c++ } END { print c + 0 }' <<<"$norm")
+# The lines with one, for the names-a-directory check.
+old_lines=$(grep -E "git.*($TRIGGERS)" <<<"$norm") || old_lines=""
+# The strict pattern (`git [options] <trigger>`), for strings past the read limit.
+old_re='(^|[;&|(`{<>]|[[:space:]])([^[:space:];&|()`]*/)?git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+('"$TRIGGERS"')([[:space:]);&|`<>]|$)'
 
 DYN=$'\x01dynamic'   # a directory only the shell could work out
 ASK_MAIN="" ASK_UNKNOWN="" ASK_REF="" ASK_SWITCH=""
@@ -67,6 +69,11 @@ function find(c, from,   w, j) {
 }
 # segfirst: the command word of the current simple command (after assignments and wrappers).
 function emit_word() {
+  if (inword && herestr) {
+    herestr = 0
+    if (segfirst ~ /(^|\/)(ba|z|da|k)?sh$/) out("s", w)
+    w = ""; inword = 0; return
+  }
   if (inword) {
     if (skipnext) skipnext = 0
     else {
@@ -76,7 +83,7 @@ function emit_word() {
   }
   w = ""; inword = 0
 }
-function emit_op(o) { emit_word(); skipnext = 0; out("o", o); lastop = o; newseg = 1; segfirst = "" }
+function emit_op(o) { emit_word(); skipnext = 0; herestr = 0; out("o", o); lastop = o; newseg = 1; segfirst = "" }
 # i is just after "<<": set hd/hdstrip and move i past the delimiter word.
 function read_delim(   c) {
   hdstrip = 0; hdq = 0; hdcmd = segfirst
@@ -108,7 +115,7 @@ function skip_body(   j, line, cmp, bs) {
   hd = ""
 }
 function body_found(bs, be) {
-  if (hdcmd ~ /(^|\/)(ba|z|da)?sh$/) out("s", substr(s, bs, be - bs))
+  if (hdcmd ~ /(^|\/)(ba|z|da|k)?sh$/) out("s", substr(s, bs, be - bs))
   else if (!hdq) scan_subs(bs, be)
 }
 # scan_subs(p, e): record the $( ) and backtick substitutions between p and e.
@@ -249,6 +256,8 @@ END {
         if (w ~ /^[0-9]+$/) { w = ""; inword = 0 }
         emit_word()
         if (substr(s, i, 2) == "<<" && substr(s, i, 3) != "<<<") { i += 2; read_delim(); continue }
+        # A here-string to a shell is a script; to anything else it is dropped like a target.
+        if (substr(s, i, 3) == "<<<") { i += 3; herestr = 1; continue }
         while (ch(i + 1) ~ /^[<>&|]$/) i++
         if (ch(i) == "&" && ch(i + 1) ~ /^[0-9-]$/) { while (ch(i + 1) ~ /^[0-9-]$/) i++ }
         else skipnext = 1
@@ -273,9 +282,11 @@ tokenize() {
   done < <(printf '%s' "$1" | LC_ALL=C awk "$TOK_AWK")
 }
 
-# resolve <base> <path>: an absolute path, or $DYN when only the shell could expand it.
+# resolve <base> <path> [P]: an absolute path, or $DYN when only the shell could expand it.
+# Logical by default (. and .. removed by hand, as bash's cd -L does); with P, the physical path
+# when it exists (as git -C and --git-dir see it).
 resolve() {
-  local base="$1" p="$2"
+  local base="$1" p="$2" mode="${3:-L}"
   case "$p" in
     "~") p=$HOME ;;
     \~/*) p=$HOME/${p#\~/} ;;
@@ -288,17 +299,22 @@ resolve() {
     if [[ "$base" == "$DYN" ]]; then printf '%s' "$DYN"; return; fi
     p="${base%/}/$p" ;;
   esac
-  canon "$p"
+  p=$(lexical "$p")
+  if [[ "$mode" == P ]]; then physical "$p"; else printf '%s' "$p"; fi
 }
-# canon <absolute path>: the physical path when it exists (cd -P), else . and .. removed by hand.
-canon() {
+# lexical <absolute path>: . and .. removed by hand.
+lexical() {
   local p="$1" out="" part
-  if [[ -d "$p" ]] && p2=$(cd -P "$p" 2>/dev/null && pwd -P); then printf '%s' "$p2"; return; fi
   local IFS=/
   for part in $p; do
     case "$part" in "" | .) ;; ..) out=${out%/*} ;; *) out="$out/$part" ;; esac
   done
   printf '%s' "${out:-/}"
+}
+# physical <path>: the path with symlinks resolved when it exists, else as given.
+physical() {
+  local q
+  if [[ -d "$1" ]] && q=$(cd -P "$1" 2>/dev/null && pwd -P); then printf '%s' "$q"; else printf '%s' "$1"; fi
 }
 # absolute <raw>: is the raw target absolute once ~ and $HOME are expanded?
 absolute() { case "$1" in /* | "~" | \~/* | '$HOME'* | '${HOME}'*) return 0 ;; esac; return 1; }
@@ -348,7 +364,7 @@ git_invocation() {
 # collect_segment <words...>: one simple command's words.
 collect_segment() {
   local -a w=("$@")
-  local n=${#w[@]} k j a prev="" cmdw="" sgd="" swt="" hasgit=0 rest
+  local n=${#w[@]} k j a prev="" cmdw="" sgd="" swt="" hasgit=0 rest shellseen=0 envseen=0 before
   for a in "$@"; do case "$a" in git | */git) hasgit=1 ;; esac; done
   for (( k = 0; k < n; k++ )); do
     a=${w[k]}
@@ -356,11 +372,14 @@ collect_segment() {
     if [[ -z "$cmdw" ]]; then
       case "$a" in [A-Za-z_]*=* | sudo | env | command | exec | nohup | time | -*) ;; *) cmdw=${a##*/} ;; esac
     fi
-    # A string that's run as a script: the argument of -c (sh, bash, zsh, dash, su ...),
-    # env -S, and everything after eval or watch.
+    # A string that's run as a script: the argument of a shell's -c (sh, bash, zsh, dash, ksh,
+    # su; also -ce, -lc ...), env -S, and everything after eval or watch. Another program's -c
+    # (grep -c) isn't.
     case "$prev" in
-      -c | -[a-zA-Z]*c | --command | -S) QUEUE+=("$a") ;;
+      -[a-zA-Z]*c[a-zA-Z]* | -c | --command) if (( shellseen )); then QUEUE+=("$a"); fi ;;
+      -S | --split-string) if (( envseen )); then QUEUE+=("$a"); fi ;;
     esac
+    case "${a##*/}" in sh | bash | zsh | dash | ksh | su) shellseen=1 ;; env) envseen=1 ;; esac
     prev=$a
     case "$a" in
       eval | watch)
@@ -377,7 +396,7 @@ collect_segment() {
         else
           case "${w[j]}" in -* | +*) unknown "$a ${w[j]}" ;; *) BASE_RAW+=("${w[j]}") ;; esac
         fi ;;
-      popd) unknown "popd" ;;
+      popd) ;;   # back to a directory already among the bases
       GIT_DIR=*) if (( hasgit )); then sgd+="${a#GIT_DIR=}$US"; else GD_RAW+=("${a#GIT_DIR=}"); fi ;;
       GIT_WORK_TREE=*) if (( hasgit )); then swt+="${a#GIT_WORK_TREE=}$US"; else WT_RAW+=("${a#GIT_WORK_TREE=}"); fi ;;
       --chdir=*) BASE_RAW+=("${a#--chdir=}") ;;   # env --chdir=, sudo --chdir=
@@ -402,9 +421,10 @@ collect_segment() {
           esac
         done ;;
       git | */git)
+        before=${#INV_SUB[@]}
         git_invocation "$sgd" "$swt" "${w[@]:k+1}"
         # git submodule foreach '<command>': the command runs in each submodule.
-        if [[ "${INV_SUB[${#INV_SUB[@]}-1]:-}" == submodule ]]; then
+        if (( ${#INV_SUB[@]} > before )) && [[ "${INV_SUB[before]}" == submodule ]]; then
           for (( j = k + 1; j < n; j++ )); do
             if [[ "${w[j]}" == foreach && $((j + 1)) -lt $n ]]; then QUEUE+=("${w[@]:j+1}"); break; fi
           done
@@ -444,9 +464,14 @@ done
 # BASES: the start directory, then each base target tried against every base so far, as
 # physical paths without duplicates. A target that resolves to no existing directory asks (an
 # earlier command may create it).
+# Each base is kept as bash would see it (logical) and deduplicated by its physical path.
 BASES=() BASESET="$US"
-add_base() { if [[ "$BASESET" != *"$US$1$US"* ]]; then BASES+=("$1"); BASESET+="$1$US"; fi; }
-add_base "$(canon "$start_dir")"
+add_base() {
+  local key
+  key=$(physical "$1")
+  if [[ "$BASESET" != *"$US$key$US"* ]]; then BASES+=("$1"); BASESET+="$key$US"; fi
+}
+add_base "$(lexical "$start_dir")"
 for raw in ${BASE_RAW[@]+"${BASE_RAW[@]}"}; do
   found=0 dyn=0
   nb=${#BASES[@]}
@@ -460,15 +485,26 @@ for raw in ${BASE_RAW[@]+"${BASE_RAW[@]}"}; do
 done
 
 # check_dir <dir> [git options...]: note the branch of the repo git finds there.
+# Results are cached per directory and options: a command with many invocations runs git once
+# per place.
+KS=$'\035' DIR_OK="$KS" DIR_NO="$KS" UP_DONE="$KS"
 check_dir() {
-  local d="$1" branch; shift
-  branch=$(cd "$d" 2>/dev/null && env -u GIT_DIR -u GIT_WORK_TREE git "$@" symbolic-ref --short -q HEAD 2>/dev/null) || return 1
+  local d="$1" branch key; shift
+  key="$d $*"
+  if [[ "$DIR_OK" == *"$KS$key$KS"* ]]; then return 0; fi
+  if [[ "$DIR_NO" == *"$KS$key$KS"* ]]; then return 1; fi
+  if ! branch=$(cd "$d" 2>/dev/null && env -u GIT_DIR -u GIT_WORK_TREE git "$@" symbolic-ref --short -q HEAD 2>/dev/null); then
+    DIR_NO+="$key$KS"; return 1
+  fi
+  DIR_OK+="$key$KS"
   case "$branch" in main | master) ASK_MAIN="$branch" ;; esac
   return 0
 }
 # check_upstream <dir>: for a push with no refspec, where would it go?
 check_upstream() {
   local up
+  if [[ "$UP_DONE" == *"$KS$1$KS"* ]]; then return 0; fi
+  UP_DONE+="$1$KS"
   up=$(cd "$1" 2>/dev/null && env -u GIT_DIR -u GIT_WORK_TREE git rev-parse --symbolic-full-name '@{push}' 2>/dev/null) || return 0
   case "$up" in */main | */master) ASK_REF="push to ${up#refs/remotes/}" ;; esac
 }
@@ -478,7 +514,7 @@ check_upstream() {
 check_gitdir() {
   local raw="$1" b g any=0; shift
   for b in "$@"; do
-    g=$(resolve "$b" "$raw")
+    g=$(resolve "$b" "$raw" P)
     if [[ "$g" == "$DYN" ]]; then unknown "git dir $raw"; return 0; fi
     if [[ -d "$g" ]]; then
       if check_dir "$b" --git-dir="$g"; then any=1; fi
@@ -489,32 +525,34 @@ check_gitdir() {
 }
 
 # push_kind <args joined by US>: prints "main" when the push names main/master (or --all,
-# --mirror, a glob), "unknown:<ref>" for a destination with $, "delete" for a deletion of other
-# branches only, "none" when it has no refspec, else "other".
+# --mirror, a glob), "unknown:<ref>" for a destination with $, "delete" when it only deletes
+# (--delete/-d, or every refspec is :ref), "none" when it has no refspec, else "other".
 push_kind() {
-  local a pos=0 dst del=0 refs=0
+  local a pos=0 dst del=0 refs=0 colon=0 skip=0
   local -a pa=()
   IFS="$US" read -r -a pa <<<"$1" || true
   for a in ${pa[@]+"${pa[@]}"}; do
+    if (( skip )); then skip=0; continue; fi
     case "$a" in
       --all | --mirror) echo main; return ;;
       --delete | -d) del=1 ;;
-      -o | --push-option | --repo | --receive-pack | --exec) ;;
+      -o | --push-option | --repo | --receive-pack | --exec) skip=1 ;;   # they take a value
       -*) ;;
       *)
         pos=$((pos + 1))
         (( pos == 1 )) && continue   # the remote
         refs=$((refs + 1))
-        case "$a" in :*) del=1 ;; esac
+        case "$a" in :*) colon=$((colon + 1)) ;; esac
         dst=${a##*:}; dst=${dst#+}; dst=${dst#refs/}; dst=${dst#heads/}
         case "$dst" in
           main | master) echo main; return ;;
+          *'$(sub)'*) ;;   # $(git branch --show-current) and the like: the current branch
           *'$'* | *'`'*) echo "unknown:$a"; return ;;
           *'*'*) echo main; return ;;
         esac ;;
     esac
   done
-  if (( del && refs )); then echo delete
+  if (( refs && (del || colon == refs) )); then echo delete
   elif (( refs == 0 )); then echo none
   else echo other; fi
 }
@@ -525,21 +563,26 @@ for (( k = 0; k < ${#INV_SUB[@]}; k++ )); do
   IFS="$US" read -r -a iargs <<<"${INV_ARGS[k]}" || true
   case "$sub" in
     switch | checkout)
-      # Only a switch to an existing branch counts: not a new branch (-b/-B/-c/-C/--orphan,
-      # whose start point may be main) and not a path checkout (--).
-      newb=0
+      # The branch it ends up on: the value of -b/-B/-c/-C/--orphan, else with -t/--track the
+      # start point minus its remote, else the first name; none for a path checkout (--).
+      nb="" pos="" want=0 track=0 paths=0
       for a in ${iargs[@]+"${iargs[@]}"}; do
-        case "$a" in -b | -B | -c | -C | --orphan | --) newb=1 ;; esac
+        if (( want )); then nb=$a; want=0; continue; fi
+        case "$a" in
+          --) paths=1; break ;;
+          -b | -B | -c | -C | --orphan) want=1 ;;
+          -t | --track | --track=*) track=1 ;;
+          -) [[ -n "$pos" ]] || pos=$a ;;
+          -*) ;;
+          *) [[ -n "$pos" ]] || pos=$a ;;
+        esac
       done
-      if (( ! newb )); then
-        for a in ${iargs[@]+"${iargs[@]}"}; do
-          case "$a" in
-            main | master | -) ASK_SWITCH="git $sub $a"; break ;;
-            -*) ;;
-            *) break ;;
-          esac
-        done
-      fi
+      target=""
+      if [[ -n "$nb" ]]; then target=$nb
+      elif (( paths )); then target=""
+      elif (( track )) && [[ -n "$pos" ]]; then target=${pos#*/}
+      else target=$pos; fi
+      case "$target" in main | master | -) ASK_SWITCH="git $sub ${iargs[*]:-}" ;; esac
       continue ;;
     submodule) [[ " ${iargs[*]:-} " == *" foreach "* ]] || continue ;;
     alias) ;;
@@ -564,7 +607,7 @@ for (( k = 0; k < ${#INV_SUB[@]}; k++ )); do
     IFS="$US" read -r -a cs <<<"${INV_C[k]}" || true
     for b in "${BASES[@]}"; do
       d=$b
-      for c in "${cs[@]}"; do d=$(resolve "$d" "$c"); [[ "$d" == "$DYN" ]] && break; done
+      for c in "${cs[@]}"; do d=$(resolve "$d" "$c" P); [[ "$d" == "$DYN" ]] && break; done
       if [[ "$d" == "$DYN" ]]; then unknown "git -C ${cs[*]}"; elif [[ -d "$d" ]]; then dirs+=("$d"); fi
     done
     if (( ${#dirs[@]} == 0 )) && [[ -z "$ASK_UNKNOWN" ]]; then unknown "git -C ${cs[*]} (not there yet)"; fi
@@ -585,7 +628,7 @@ for (( k = 0; k < ${#INV_SUB[@]}; k++ )); do
     IFS="$US" read -r -a ws <<<"${INV_WT[k]}" || true
     for w in "${ws[@]}"; do
       for b in ${dirs[@]+"${dirs[@]}"}; do
-        d=$(resolve "$b" "$w")
+        d=$(resolve "$b" "$w" P)
         if [[ "$d" == "$DYN" ]]; then unknown "work tree $w"; elif [[ -d "$d" ]]; then check_dir "$d" || true; fi
       done
     done
@@ -600,7 +643,7 @@ if (( ! real && old <= parsed )) && [[ -z "$ASK_UNKNOWN" ]]; then exit 0; fi
 for g in ${GD_RAW[@]+"${GD_RAW[@]}"}; do check_gitdir "$g" "${BASES[@]}"; done
 for w in ${WT_RAW[@]+"${WT_RAW[@]}"}; do
   for b in "${BASES[@]}"; do
-    d=$(resolve "$b" "$w")
+    d=$(resolve "$b" "$w" P)
     if [[ "$d" == "$DYN" ]]; then unknown "work tree $w"; elif [[ -d "$d" ]]; then check_dir "$d" || true; fi
   done
 done
@@ -609,8 +652,8 @@ done
 # check the base directories, and ask when that text names another directory.
 if (( old > parsed )); then
   for d in "${BASES[@]}"; do check_dir "$d" || true; done
-  if grep -qE -- '-C|--git-dir|--work-tree' <<<"$old_matches" ||
-    grep -qE '(^|[[:space:];&|(`])(cd|pushd)[[:space:]]|GIT_DIR|GIT_WORK_TREE' <<<"$norm"; then
+  if grep -qE -- '-C|--git-dir|--work-tree|--chdir' <<<"$old_lines" ||
+    grep -qE '(^|[[:space:];&|(`<>])(cd|pushd|env|sudo)[[:space:]]|GIT_DIR|GIT_WORK_TREE' <<<"$norm"; then
     unknown "a git command it can't read that names another directory"
   fi
 fi

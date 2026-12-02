@@ -28,7 +28,10 @@ guard_asks main "commit on main" 'git commit -m x'
 guard_asks main "git -C . push on main" 'git -C . push origin HEAD'
 guard_asks main "chained push on main" 'echo hi && git push'
 guard_silent main "git status on main" 'git status'
-guard_silent main "git log --grep commit on main" 'git log --grep commit'
+# A trigger word after git on the same line counts for the fallback, so on main this asks;
+# on a branch it's silent.
+guard_asks main "git log --grep commit on main (fallback)" 'git log --grep commit'
+guard_silent feat "git log --grep commit on a branch" 'git log --grep commit'
 guard_silent feat "commit on a branch" 'git commit -m x'
 guard_silent feat "push of the branch to its own remote branch" 'git push -u origin HEAD'
 guard_silent feat "push naming the branch" 'git push origin feat/x'
@@ -183,6 +186,36 @@ guard_asks feat "-C through a symlink to main" "git -C $T/link commit -m x"
 # The ask names what it couldn't work out.
 in_dir "$T/feat" hook guard-main-branch.sh "$(cmd 'git -C "$REPO" commit -m x')"
 check "guard: the reason names the target" "$(jq -r .hookSpecificOutput.permissionDecisionReason <<<"$OUT" | grep -c 'REPO')" 1
+# Round 2 repros.
+# No crash when a git word has no subcommand (the hook would fail open).
+guard_asks main "command -v git, then commit" 'command -v git >/dev/null && git commit -am x'
+guard_asks main "which git, then commit" 'which git && git commit -am x'
+guard_asks main "git -C as the last word" 'git commit -m x; git -C'
+# -b/-B/-c/-C/--orphan main and --track origin/main end on main.
+guard_asks feat "checkout -B main origin/main, then commit" 'git checkout -B main origin/main && git commit -am x'
+guard_asks feat "switch -C main, then commit" 'git switch -C main && git commit -am x'
+guard_asks feat "checkout --track origin/main, then commit" 'git checkout --track origin/main && git commit -am x'
+# One :ref doesn't make the whole push a deletion.
+guard_asks main "push :old plus HEAD from main" 'git push origin :feat/old HEAD'
+# Here-strings and printf strings fed to a shell.
+guard_asks feat "bash <<< with -C main" "bash <<<'git -C $T/main commit -am x'"
+guard_asks feat "bash <<< with cd main" "bash <<<\"cd $T/main && git commit -am x\""
+guard_asks feat "printf piped to bash" "printf 'cd $T/main\\ngit commit -am x\\n' | bash"
+# The fallback counts the loose pattern; shell -c with more letters; env and sudo name places.
+guard_asks main "a here-document piped to bash with a spaced -c value" "$(printf "cat <<'EOF' | bash\ngit -c \"user.name=Claude Bot\" commit -am x\nEOF")"
+guard_asks feat "bash -ce with env -C main" "bash -ce 'env -C $T/main git commit -am x'"
+# The post-merge cleanup from main, a pushd/popd round trip, and a push to the current branch.
+guard_silent main "post-merge cleanup from main" 'git checkout main && git pull --ff-only && git branch -d feat/x && git push origin --delete feat/x'
+guard_silent feat "pushd and popd between branches" "pushd $T/feat && git commit -m x && popd"
+guard_silent feat "push to \$(git branch --show-current)" 'git push origin "$(git branch --show-current)"'
+# Many invocations in one command: git runs once per place.
+repo "$T/mono20" feat/m
+many=""
+for p in $(seq 1 20); do mkdir -p "$T/mono20/packages/p$p"; many+="git -C packages/p$p commit -m x && git -C packages/p$p push origin HEAD && "; done
+start=$(date +%s)
+guard_silent mono20 "20 packages x commit and push" "${many}true"
+secs=$(( $(date +%s) - start ))
+if [ "$secs" -le 2 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL guard: 20 packages x commit and push took ${secs}s"; fi
 # A typed-out monorepo loop: candidates are deduplicated, so it stays fast.
 repo "$T/mono" feat/m
 loop=""
@@ -209,7 +242,7 @@ for c in 'git --git-dir ~/main/.git --work-tree ~/main commit -m x' 'git --git-d
 done
 in_dir "$T/main" hook guard-main-branch.sh "$(cmd 'GIT_DIR=~/feat/.git git commit -m x')" HOME="$T"
 check "guard silent: GIT_DIR=~ on a branch" "$RC:$OUT" "0:"
-for c in 'git -C "$REPO" commit -m x' 'cd "$(mktemp -d)" && git commit -m x' 'cd - && git push' 'popd && git push' \
+for c in 'git -C "$REPO" commit -m x' 'cd "$(mktemp -d)" && git commit -m x' 'cd - && git push' \
   'git -C ~nobody/x commit' "git -C $T/missing commit -m x" "mkdir -p $T/new && git -C $T/new commit -m x" \
   "git clone -q $T/main $T/new2 && cd $T/new2 && git push" "git clone -q $T/main $T/m && GIT_DIR=$T/m/.git git commit -m x"; do
   guard_asks feat "unknown target: $c" "$c"

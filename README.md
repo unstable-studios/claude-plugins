@@ -51,16 +51,23 @@ model bash's control flow; it collects every directory a commit could run in:
 - Candidates: the tool's working directory; every `cd`/`pushd`, `env --chdir`/`env -C` and
   `sudo -D`/`sudo --chdir` target anywhere in the command; each git's `-C` chain, `--git-dir`,
   `--work-tree`, `GIT_DIR` and `GIT_WORK_TREE`. `~` and `$HOME` are expanded.
-- It reads commands in `$( )`, `<( )`, `>( )`, backticks, the argument of `-c` (`sh -c`,
-  `su -c`), `env -S`, after `eval` and `watch`, here-documents fed to a shell, and `$( )` and
-  backticks in unquoted here-documents.
+- It reads commands in `$( )`, `<( )`, `>( )`, backticks, the argument of a shell's `-c`
+  (`sh -c`, `bash -ce`, `su -c`), `env -S`, after `eval` and `watch`, here-documents and
+  here-strings fed to a shell, and `$( )` and backticks in unquoted here-documents. Text it
+  can't read (a comment, a quoted string, a `printf` piped to a shell) counts when a line has
+  `git` followed by a trigger word: on `main` that asks, and anywhere it asks when the text
+  names another directory (`-C`, `--git-dir`, `cd`, `pushd`, `env`, `sudo`, `GIT_DIR`). So
+  `git log --grep commit` asks on `main`.
 - It asks when any candidate is on `main` or `master`; a push names `main` (`HEAD:main`,
   `heads/main`, a glob, `--all`, `--mirror`, or no refspec with an upstream on `main`); a
-  `git switch`/`checkout` to `main`, `master` or `-` comes before a commit; `find -execdir`
-  runs git; a target has a `$` other than `$HOME`, a backtick or a glob, or is `cd -`, `popd`,
+  `git switch`/`checkout` to `main`, `master` or `-` (including `-b`/`-B`/`-C main` and
+  `--track origin/main`) comes before a commit; `find -execdir`
+  runs git; a target has a `$` other than `$HOME`, a backtick or a glob, or is `cd -`,
   a bare `pushd`, or not there yet; or text it can't read as a command (a comment, a here-document
   body, a quoted string) has a commit that names another directory. The reason names what it
   couldn't work out.
+- `cd` targets resolve logically, as bash does; `-C` and `--git-dir` physically, as git does.
+  Each place is checked once, so long commands stay fast.
 - A command that `cd`s from a `main` checkout into a feature checkout asks, by design.
 - Not covered: git aliases from config (`git ci`), shell functions, and scripts or programs
   that run git themselves (`make`, npm scripts, `ssh host git push`). A crash or timeout lets

@@ -153,34 +153,38 @@ hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint"
 check "lint: a fix that changed the file is reported" "$RC:$(jq -r '.hookSpecificOutput.hookEventName + " " + .hookSpecificOutput.additionalContext' <<<"$OUT" 2>/dev/null)" \
   "0:PostToolUse post-edit-lint: eslint --fix changed $T/lint/a.ts after this edit, so the file on disk differs from the edit's result."
 contains "lint: the fix was applied before the hook returned" "$(cat "$T/lint/a.ts")" "// fixed"
-# A hung linter is stopped after LINT_SECONDS, with everything it started: a wrapper (no exec)
-# whose child writes late, and one that ignores TERM (the KILL a second later).
+# A hung linter is stopped LINT_SECONDS after the hook started, with everything it started: a
+# wrapper (no exec) whose child writes late, and one that ignores TERM (the KILL a second later).
+# LINT_SECONDS=2: at 1, bash's whole-second SECONDS can already read 1 when the fixer starts,
+# and a spent budget skips the fixer.
 echo 'const a = 1' > "$T/lint/a.ts"
-stopped="post-edit-lint: eslint --fix was stopped after 1 s; $T/lint/a.ts was not linted."
-printf '#!/bin/sh
-( sleep 3; echo "// late" >> "%s/lint/a.ts" ) &
-wait
-' "$T" > "$T/stub-spawn"
-printf '#!/bin/sh
-trap "" TERM
-sleep 3
-echo "// late" >> "%s/lint/a.ts"
-' "$T" > "$T/stub-noterm"
+stopped() { echo "post-edit-lint: eslint --fix was stopped $1 s after the hook started; $T/lint/a.ts was not linted."; }
+printf '#!/bin/sh\n( sleep 4; echo "// late" >> "%s/lint/a.ts" ) &\nwait\n' "$T" > "$T/stub-spawn"
+printf '#!/bin/sh\ntrap "" TERM\nsleep 4\necho "// late" >> "%s/lint/a.ts"\n' "$T" > "$T/stub-noterm"
 for stub in stub-spawn stub-noterm; do
   cp "$T/$stub" "$T/lint/node_modules/.bin/eslint"; chmod +x "$T/lint/node_modules/.bin/eslint"
   start=$(date +%s)
-  hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" LINT_SECONDS=1
+  hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" LINT_SECONDS=2
   secs=$(( $(date +%s) - start ))
-  check "lint: $stub is stopped and says so" "$RC:$(jq -r .hookSpecificOutput.additionalContext <<<"$OUT" 2>/dev/null)" "0:$stopped"
-  if [ "$secs" -le 4 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL lint: $stub took ${secs}s"; fi
-  sleep $(( 5 - secs > 0 ? 5 - secs : 0 ))   # well past the late write (3 s) and LINT_SECONDS + 1
+  check "lint: $stub is stopped and says so" "$RC:$(jq -r .hookSpecificOutput.additionalContext <<<"$OUT" 2>/dev/null)" "0:$(stopped 2)"
+  if [ "$secs" -le 5 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL lint: $stub took ${secs}s"; fi
+  sleep $(( 6 - secs > 0 ? 6 - secs : 0 ))   # well past the late write (4 s) and LINT_SECONDS + 1
   check "lint: $stub left the file alone" "$(cat "$T/lint/a.ts")" "const a = 1"
 done
-# LINT_SECONDS is clamped to 1-8: 0 means 1.
+# LINT_SECONDS is clamped to 1-7: 9 means 7.
 cp "$T/stub-spawn" "$T/lint/node_modules/.bin/eslint"
+hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" LINT_SECONDS=9
+check "lint: LINT_SECONDS=9 is clamped to 7" "$(jq -r .hookSpecificOutput.additionalContext <<<"$OUT" 2>/dev/null)" "$(stopped 7)"
+# 0 means 1 (stopped at 1 s, or skipped silently when the budget is already spent): never 0 s.
 hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" LINT_SECONDS=0
-check "lint: LINT_SECONDS=0 is clamped to 1" "$(jq -r .hookSpecificOutput.additionalContext <<<"$OUT" 2>/dev/null)" "$stopped"
-sleep 3
+case "$OUT" in "" | *"stopped 1 s after"*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); echo "FAIL lint: LINT_SECONDS=0 is clamped to 1: $OUT" ;; esac
+sleep 4
+# An exported SECONDS doesn't eat the budget: the hook counts from its own start.
+cp "$T/eslint-recording" "$T/lint/node_modules/.bin/eslint"
+rm -f "$T/eslint-args"
+hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" LINT_SECONDS=2 SECONDS=100
+check "lint: an exported SECONDS still lints" "$(cat "$T/eslint-args" 2>/dev/null)" "--no-error-on-unmatched-pattern --fix $T/lint/a.ts"
+rm -f "$T/eslint-args"
 cp "$T/eslint-recording" "$T/lint/node_modules/.bin/eslint"
 echo 'const a = 1' > "$T/lint/a.ts"
 # A session started in a folder of repos (~/src): each repo lints with its own eslint.
@@ -257,6 +261,14 @@ stub_eslint "$T/super/sub" sub && echo 'const u = 1' > "$T/super/sub/u.ts"
 hook post-edit-lint.sh "$(edit "$T/super/sub/u.ts")" CLAUDE_PROJECT_DIR="$T/super/sub"
 check "lint: a submodule as the session folder lints" "$(cat "$T/eslint-args" 2>/dev/null)" "sub --no-error-on-unmatched-pattern --fix $T/super/sub/u.ts"
 rm -f "$T/eslint-args"
+# A folder whose .git points at an org repo whose work tree is the folder above: git finds the
+# repo, but the folder isn't the work tree's top (non-empty prefix), so it's skipped.
+git init -q "$T/outer" && git -C "$T/outer" remote add origin https://github.com/unstable-studios/outer.git
+git -C "$T/outer" config core.worktree "$T/outer"
+mkdir -p "$T/outer/s/node_modules/.bin" && printf 'gitdir: %s/outer/.git\n' "$T" > "$T/outer/s/.git"
+cp "$T/plant-eslint" "$T/outer/s/node_modules/.bin/eslint" && echo 'const z = 1' > "$T/outer/s/z.ts"
+hook post-edit-lint.sh "$(edit "$T/outer/s/z.ts")" CLAUDE_PROJECT_DIR="$T/outer/s"
+check "lint: a folder below its work tree's top is skipped" "$RC:$([ -e "$T/planted-ran" ] && echo ran)" "0:"
 check "lint: no planted eslint ran in any case" "$([ -e "$T/planted-ran" ] && echo ran)" ""
 
 # ---- hooks that need jq exit 0 quietly without it ----

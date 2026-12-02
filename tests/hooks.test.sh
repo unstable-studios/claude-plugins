@@ -126,16 +126,71 @@ guard_silent feat "120 flat substitutions and a push" "$flat"
 deep='git -C . commit -m x'; for _ in $(seq 1 105); do deep="echo \$($deep)"; done
 guard_asks feat "nesting past the cap with a commit in it" "$deep"
 
-# Text that only mentions a commit: comments and here-document bodies aren't read as commands;
-# from a branch they're silent even when they name main. Quoted strings may be scripts, so
-# they're read: naming main, they ask.
+# Text it can't read as a command (a comment, a here-document body, a quoted string) that has
+# a commit naming another directory asks; without one, only the base directories count.
 for c in "git status # then git -C $T/main commit" \
-  "$(printf 'cat <<EOF\ngit -C %s/main commit -m x\nEOF' "$T")" "$(printf 'cat <<-"END"\n\tgit -C %s/main push\n\tEND\necho done' "$T")"; do
-  guard_silent feat "not a command: $c" "$c"
+  "$(printf 'cat <<EOF\ngit -C %s/main commit -m x\nEOF' "$T")" "$(printf 'cat <<-"END"\n\tgit -C %s/main push\n\tEND\necho done' "$T")" \
+  "echo \"git -C $T/main commit -m x\"" "printf '%s' 'git -C $T/main push'" \
+  "$(printf 'cat <<EOF\ngit -C %s/main push>/dev/null\nEOF' "$T")" "echo 'cd $T/main && git commit' > notes.txt"; do
+  guard_asks feat "unread text naming another directory: $c" "$c"
 done
-for c in "echo \"git -C $T/main commit -m x\"" "printf '%s' 'git -C $T/main push'"; do
-  guard_asks feat "a quoted string naming main: $c" "$c"
-done
+# Commit messages that mention git don't ask on a branch.
+guard_silent feat "a message mentioning a push to main" 'git commit -m "never git push origin main"'
+guard_silent feat "a message mentioning cd" 'git commit -m "cd into app" && git push -u origin HEAD'
+# A here-document fed to a shell is a script; $( ) and backticks run in an unquoted body.
+guard_asks feat "a here-document fed to bash" "$(printf "bash <<'EOF'\ngit -C %s/main commit -am x\nEOF" "$T")"
+guard_asks feat "a here-document fed to sh -s" "$(printf "sh -s <<EOF\ncd %s/main && git push\nEOF" "$T")"
+guard_asks feat "\$( ) in an unquoted here-document" "$(printf 'cat <<EOF\n$(git -C %s/main push)\nEOF' "$T")"
+guard_asks feat "backticks in an unquoted here-document" "$(printf 'cat <<EOF\n`git -C %s/main push`\nEOF' "$T")"
+guard_silent feat "\$( ) in a quoted here-document" "$(printf "cat <<'EOF'\n\$(git push)\nEOF\ngit commit -m x")"
+# Backslash-newlines and option values with spaces.
+guard_asks main "g\\ newline it push" "$(printf 'g\\\nit push')"
+guard_asks feat "git -C main \\ newline commit" "$(printf 'git -C %s/main \\\n  commit -m x' "$T")"
+mkdir -p "$T/my repo" && repo "$T/my repo/r" main
+guard_asks feat "-C with a space in the path" "git -C \"$T/my repo/r\" commit -m x"
+guard_asks main "-c with a space in the value" 'git -c "user.name=A B" commit -m x'
+# switch/checkout: a new branch from main, or a path checkout, isn't a switch to main.
+guard_silent feat "checkout -b from main" 'git checkout -b y main && git commit -m x'
+guard_silent feat "switch -c from main" 'git switch -c y main && git commit -m x'
+guard_silent feat "checkout of a file from main" 'git checkout main -- a.txt && git commit -m x'
+# The post-merge cleanup is silent.
+guard_silent feat "post-merge cleanup" 'git checkout main && git pull --ff-only && git branch -d feat/x && git push origin --delete feat/x'
+guard_silent feat "push deleting a branch with :ref" 'git push origin :feat/old'
+guard_asks feat "push deleting main" 'git push origin --delete main'
+guard_asks feat "git switch main then pull (not --ff-only)" 'git switch main && git pull'
+# More push destinations: heads/main, globs, $-destinations, and a push with no refspec whose
+# upstream is main.
+guard_asks feat "push HEAD:heads/main" 'git push origin HEAD:heads/main'
+guard_asks feat "push a glob" "git push origin 'refs/heads/*:refs/heads/*'"
+in_dir "$T/feat" hook guard-main-branch.sh "$(cmd 'git push origin HEAD:$BRANCH')"
+check "guard asks: push to a \$ destination, naming it" "$(decision):$(jq -r .hookSpecificOutput.permissionDecisionReason <<<"$OUT" | grep -c 'HEAD:\$BRANCH')" "ask:1"
+repo "$T/up" feat/u
+git -C "$T/up" remote add origin "$T/main" && git -C "$T/up" update-ref refs/remotes/origin/main HEAD
+git -C "$T/up" config branch.feat/u.remote origin && git -C "$T/up" config branch.feat/u.merge refs/heads/main
+git -C "$T/up" config push.default upstream
+guard_asks up "git push whose upstream is main" 'git push'
+guard_silent up "git push origin HEAD from that branch" 'git push origin HEAD'
+# subtree, submodule foreach, find -execdir and inline aliases.
+guard_asks main "git subtree push" 'git subtree push --prefix x origin feat/x'
+guard_silent feat "git subtree push on a branch" 'git subtree push --prefix x origin feat/x'
+guard_asks main "git submodule foreach commit" "git submodule foreach 'git commit -am x'"
+guard_asks feat "find -execdir git commit" 'find . -name x -execdir git commit -m x \;'
+guard_asks main "an inline alias for commit" 'git -c alias.ci=commit ci -m x'
+guard_silent feat "an inline alias on a branch" 'git -c alias.ci=commit ci -m x'
+# -C through a symlink.
+ln -s "$T/main" "$T/link"
+guard_asks feat "-C through a symlink to main" "git -C $T/link commit -m x"
+# The ask names what it couldn't work out.
+in_dir "$T/feat" hook guard-main-branch.sh "$(cmd 'git -C "$REPO" commit -m x')"
+check "guard: the reason names the target" "$(jq -r .hookSpecificOutput.permissionDecisionReason <<<"$OUT" | grep -c 'REPO')" 1
+# A typed-out monorepo loop: candidates are deduplicated, so it stays fast.
+repo "$T/mono" feat/m
+loop=""
+for p in a b c d e f g h i; do mkdir -p "$T/mono/packages/$p"; loop+="cd packages/$p && npm test && cd ../.. && "; done
+start=$(date +%s)
+guard_silent mono "a monorepo loop on a branch" "${loop}git commit -m x"
+secs=$(( $(date +%s) - start ))
+if [ "$secs" -le 2 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); echo "FAIL guard: the monorepo loop took ${secs}s"; fi
 for c in 'echo "git commit -m x"' "printf '%s' 'git push'" 'git status # then git commit' "$(printf 'cat <<EOF\ngit commit -m x\nEOF')"; do
   guard_asks main "mentions on main: $c" "$c"
   guard_silent feat "mentions on a branch: $c" "$c"

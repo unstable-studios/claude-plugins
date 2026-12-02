@@ -53,6 +53,18 @@ hook nudge-speckit.sh "$(edit "$T/nospec/a.ts")"
 check "speckit: no .specify exits 0" "$RC" 0
 contains "speckit: no .specify suggests spec-kit in additionalContext" "$(nudge_ctx)" "specify init --here"
 contains "speckit: says how to turn the note off" "$(nudge_ctx)" "A .specifyignore file at the repo root turns this note off."
+# Once per session: the same session_id nudges once, a new one nudges again.
+sedit() { jq -cn --arg f "$1" --arg s "$2" '{session_id: $s, tool_name: "Edit", tool_input: {file_path: $f}}'; }
+mkdir -p "$T/tmp"
+hook nudge-speckit.sh "$(sedit "$T/nospec/a.ts" sess-1)" TMPDIR="$T/tmp"
+contains "speckit: first edit in a session nudges" "$(nudge_ctx)" "specify init --here"
+hook nudge-speckit.sh "$(sedit "$T/nospec/b.ts" sess-1)" TMPDIR="$T/tmp"
+check "speckit: second edit in the same session is silent" "$RC:$OUT" "0:"
+hook nudge-speckit.sh "$(sedit "$T/nospec/a.ts" sess-2)" TMPDIR="$T/tmp"
+contains "speckit: a new session nudges again" "$(nudge_ctx)" "specify init --here"
+hook nudge-speckit.sh "$(sedit "$T/nospec/a.ts" ../../escape)" TMPDIR="$T/tmp"
+contains "speckit: an odd session_id nudges without a marker" "$(nudge_ctx)" "specify init --here"
+check "speckit: no marker outside the marker folder" "$(find "$T" -name '*escape*' | wc -l | tr -d ' ')" 0
 hook nudge-speckit.sh "$(edit "$T/nospec/a.ts")" CI=true
 check "speckit: silent when CI is set" "$RC:$OUT" "0:"
 mkdir -p "$T/nospec/.specify"

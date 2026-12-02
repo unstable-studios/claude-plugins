@@ -171,11 +171,12 @@ for stub in stub-spawn stub-noterm; do
   sleep $(( 6 - secs > 0 ? 6 - secs : 0 ))   # well past the late write (4 s) and LINT_SECONDS + 1
   check "lint: $stub left the file alone" "$(cat "$T/lint/a.ts")" "const a = 1"
 done
-# LINT_SECONDS is clamped to 1-7: 9 means 7.
-cp "$T/stub-spawn" "$T/lint/node_modules/.bin/eslint"
+# LINT_SECONDS is clamped to 1-7: 9 means 7 (a fixer that would take 9 s).
+printf '#!/bin/sh\n( sleep 9; echo "// late" >> "%s/lint/a.ts" ) &\nwait\n' "$T" > "$T/lint/node_modules/.bin/eslint"
 hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" LINT_SECONDS=9
 check "lint: LINT_SECONDS=9 is clamped to 7" "$(jq -r .hookSpecificOutput.additionalContext <<<"$OUT" 2>/dev/null)" "$(stopped 7)"
 # 0 means 1 (stopped at 1 s, or skipped silently when the budget is already spent): never 0 s.
+cp "$T/stub-spawn" "$T/lint/node_modules/.bin/eslint"
 hook post-edit-lint.sh "$(edit "$T/lint/a.ts")" CLAUDE_PROJECT_DIR="$T/lint" LINT_SECONDS=0
 case "$OUT" in "" | *"stopped 1 s after"*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); echo "FAIL lint: LINT_SECONDS=0 is clamped to 1: $OUT" ;; esac
 sleep 4

@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.7](https://github.com/unstable-studios/claude-plugins/compare/v0.1.6...v0.1.7) (2026-12-02)
+
+
+### Features
+
+* **hooks:** nudge about spec-kit once per session ([#31](https://github.com/unstable-studios/claude-plugins/issues/31)) ([7b55db5](https://github.com/unstable-studios/claude-plugins/commit/7b55db511274b9e67bfd20a74346581454b2a584))
+
+
+### Bug Fixes
+
+* **ci:** identify release PRs by author and head repo ([#32](https://github.com/unstable-studios/claude-plugins/issues/32)) ([2119e89](https://github.com/unstable-studios/claude-plugins/commit/2119e896dca388c0cbb679c367aa8f5edbda4db7))
+* **hooks:** close the test gaps and trap exits from the [#26](https://github.com/unstable-studios/claude-plugins/issues/26)-[#28](https://github.com/unstable-studios/claude-plugins/issues/28) reviews ([#33](https://github.com/unstable-studios/claude-plugins/issues/33)) ([276dd8e](https://github.com/unstable-studios/claude-plugins/commit/276dd8ee1df9d3d8896dfb2fa39e07599213c13a))
+
+
+### Documentation
+
+* **sweep:** give testers the credential and polling rules ([#30](https://github.com/unstable-studios/claude-plugins/issues/30)) ([e3fd910](https://github.com/unstable-studios/claude-plugins/commit/e3fd9104f21f0214a50429c595e1361a7daf7e62))
+
 ## [0.1.6](https://github.com/unstable-studios/claude-plugins/compare/v0.1.5...v0.1.6) (2026-12-01)
 
 

@@ -588,7 +588,13 @@ for (( k = 0; k < ${#INV_SUB[@]}; k++ )); do
       case "$target" in
         main | master | -) ASK_SWITCH="git $sub ${iargs[*]:-}" ;;
         # $(gh repo view ...), $BRANCH, @{-1}: could be main; asks only if it then commits.
-        *'$'* | *'`'* | @\{-*) [[ -n "$SWITCH_UNKNOWN" ]] || SWITCH_UNKNOWN="git $sub ${iargs[*]:-}" ;;
+        @\{-*) [[ -n "$SWITCH_UNKNOWN" ]] || SWITCH_UNKNOWN="git $sub ${iargs[*]:-}" ;;
+        *'$'* | *'`'*)
+          # feat/$NAME can't be main: only a target whose literal text fits in main/master can.
+          lit=$(sed -E 's/\$\((sub|cur)\)//g; s/\$\{[^}]*\}//g; s/\$[A-Za-z_][A-Za-z0-9_]*//g' <<<"$target")
+          if [[ "$lit" != *[!mainster\$\`]* ]]; then
+            [[ -n "$SWITCH_UNKNOWN" ]] || SWITCH_UNKNOWN="git $sub ${iargs[*]:-}"
+          fi ;;
       esac
       continue ;;
     submodule) [[ " ${iargs[*]:-} " == *" foreach "* ]] || continue ;;
@@ -605,7 +611,12 @@ for (( k = 0; k < ${#INV_SUB[@]}; k++ )); do
         main) ASK_REF="git push ${iargs[*]:-}" ;;
         unknown:*) unknown "push destination ${pk#unknown:}" ;;
         delete) continue ;;   # deletes other branches only
-      esac ;;
+      esac
+      # $(git branch --show-current) runs where the shell is, not in the repo -C or a git dir
+      # points to: there it isn't the pushed repo's branch.
+      if [[ "${INV_ARGS[k]}" == *'$(cur)'* ]] && [[ -n "${INV_C[k]}${INV_GD[k]}" || ${#GD_RAW[@]} -gt 0 ]]; then
+        unknown "push destination \$(git ...) for another repo"
+      fi ;;
   esac
   real=1
   # Directories this invocation could run in: its -C chain from every base, or the bases.

@@ -220,6 +220,14 @@ guard_asks feat "push to feature-\$(git branch --show-current)" 'git push origin
 guard_silent feat "push to HEAD:\$(git rev-parse --abbrev-ref HEAD)" 'git push origin "HEAD:$(git rev-parse --abbrev-ref HEAD)"'
 guard_silent feat "push to \`git symbolic-ref --short HEAD\`" 'git push origin `git symbolic-ref --short HEAD`'
 guard_silent feat "push -u origin \$(git branch --show-current)" 'git push -u origin $(git branch --show-current)'
+# Round 4: $(git branch --show-current) runs in the shell's directory, not the -C repo's; a new
+# branch with literal text around a variable can't be main.
+guard_asks main "-C feat push HEAD:\$(git branch --show-current) from main" "git -C $T/feat push origin HEAD:\$(git branch --show-current)"
+guard_asks main "--git-dir feat push \$(git branch --show-current) from main" "git --git-dir=$T/feat/.git push origin \$(git branch --show-current)"
+guard_asks main "GIT_DIR=feat push \$(git branch --show-current) from main" "GIT_DIR=$T/feat/.git git push origin \$(git branch --show-current)"
+guard_silent feat "checkout -b feat/\$NAME, then commit" 'git checkout -b "feat/$NAME" && git commit -am x'
+guard_silent feat "switch -c fix/\$(date), commit and push" 'git switch -c "fix/$(date +%s)" && git commit -am x && git push -u origin HEAD'
+guard_asks feat "checkout ma\$X, then commit" 'git checkout "ma$X" && git commit -am x'
 # Many invocations in one command: git runs once per place.
 repo "$T/mono20" feat/m
 many=""

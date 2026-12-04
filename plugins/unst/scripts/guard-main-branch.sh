@@ -591,8 +591,9 @@ for (( k = 0; k < ${#INV_SUB[@]}; k++ )); do
         @\{-*) [[ -n "$SWITCH_UNKNOWN" ]] || SWITCH_UNKNOWN="git $sub ${iargs[*]:-}" ;;
         *'$'* | *'`'*)
           # feat/$NAME can't be main: only a target whose literal text fits in main/master can.
-          lit=$(sed -E 's/\$\((sub|cur)\)//g; s/\$\{[^}]*\}//g; s/\$[A-Za-z_][A-Za-z0-9_]*//g' <<<"$target")
-          if [[ "$lit" != *[!mainster\$\`]* ]]; then
+          lit=$(sed -E 's/\$\((sub|cur)\)//g; s/\$\{[^}]*\}//g; s/\$[A-Za-z_][A-Za-z0-9_]*//g; s/\$[0-9@*#?$!-]//g' <<<"$target")
+          # A brace left over (${B:-${D}}) means the parse failed: still unknown.
+          if [[ "$lit" != *[!mainster\$\`]* || "$lit" == *[{}]* ]]; then
             [[ -n "$SWITCH_UNKNOWN" ]] || SWITCH_UNKNOWN="git $sub ${iargs[*]:-}"
           fi ;;
       esac

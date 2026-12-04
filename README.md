@@ -61,8 +61,10 @@ model bash's control flow; it collects every directory a commit could run in:
 - It asks when any candidate is on `main` or `master`; a push names `main` (`HEAD:main`,
   `heads/main`, a glob, `--all`, `--mirror`, or no refspec with an upstream on `main`); a
   `git switch`/`checkout` to `main`, `master` or `-` (including `-b`/`-B`/`-C main` and
-  `--track origin/main`) comes before a commit; `find -execdir`
-  runs git; a target has a `$` other than `$HOME`, a backtick or a glob, or is `cd -`,
+  `--track origin/main`), or to a branch it can't read (`$`, a backtick, `@{-1}`), comes
+  before a commit; `find -execdir` runs git; a target has a `$` other than `$HOME`, a backtick
+  or a glob (a push destination may be only `$(git branch --show-current)`,
+  `$(git rev-parse --abbrev-ref HEAD)` or `$(git symbolic-ref --short HEAD)`), or is `cd -`,
   a bare `pushd`, or not there yet; or text it can't read as a command (a comment, a here-document
   body, a quoted string) has a commit that names another directory. The reason names what it
   couldn't work out.

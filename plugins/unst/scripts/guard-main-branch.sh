@@ -45,7 +45,7 @@ old_lines=$(grep -E "git.*($TRIGGERS)" <<<"$norm") || old_lines=""
 old_re='(^|[;&|(`{<>]|[[:space:]])([^[:space:];&|()`]*/)?git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+('"$TRIGGERS"')([[:space:]);&|`<>]|$)'
 
 DYN=$'\x01dynamic'   # a directory only the shell could work out
-ASK_MAIN="" ASK_UNKNOWN="" ASK_REF="" ASK_SWITCH=""
+ASK_MAIN="" ASK_UNKNOWN="" ASK_REF="" ASK_SWITCH="" SWITCH_UNKNOWN=""
 # unknown <what>: ask, naming the first thing that couldn't be worked out.
 unknown() { if [[ -z "$ASK_UNKNOWN" ]]; then ASK_UNKNOWN=$1; fi; }
 
@@ -180,7 +180,10 @@ function take_sub(   start, depth, inner, ohd, ohs, ohq, ohc, c) {
     inner = substr(s, start + 2, i - start - 2)
   }
   out("s", inner)
-  w = w "$(sub)"; inword = 1
+  # The three ways to print the current branch are marked $(cur): a push to it is safe.
+  if (inner ~ /^[ \t]*git[ \t]+(branch[ \t]+--show-current|rev-parse[ \t]+--abbrev-ref[ \t]+HEAD|symbolic-ref[ \t]+--short[ \t]+HEAD)[ \t]*$/) w = w "$(cur)"
+  else w = w "$(sub)"
+  inword = 1
   hd = ohd; hdstrip = ohs; hdq = ohq; hdcmd = ohc
 }
 BEGIN { RS = "\036" }
@@ -546,7 +549,7 @@ push_kind() {
         dst=${a##*:}; dst=${dst#+}; dst=${dst#refs/}; dst=${dst#heads/}
         case "$dst" in
           main | master) echo main; return ;;
-          *'$(sub)'*) ;;   # $(git branch --show-current) and the like: the current branch
+          '$(cur)') ;;   # $(git branch --show-current) and the like: the current branch
           *'$'* | *'`'*) echo "unknown:$a"; return ;;
           *'*'*) echo main; return ;;
         esac ;;
@@ -582,7 +585,11 @@ for (( k = 0; k < ${#INV_SUB[@]}; k++ )); do
       elif (( paths )); then target=""
       elif (( track )) && [[ -n "$pos" ]]; then target=${pos#*/}
       else target=$pos; fi
-      case "$target" in main | master | -) ASK_SWITCH="git $sub ${iargs[*]:-}" ;; esac
+      case "$target" in
+        main | master | -) ASK_SWITCH="git $sub ${iargs[*]:-}" ;;
+        # $(gh repo view ...), $BRANCH, @{-1}: could be main; asks only if it then commits.
+        *'$'* | *'`'* | @\{-*) [[ -n "$SWITCH_UNKNOWN" ]] || SWITCH_UNKNOWN="git $sub ${iargs[*]:-}" ;;
+      esac
       continue ;;
     submodule) [[ " ${iargs[*]:-} " == *" foreach "* ]] || continue ;;
     alias) ;;
@@ -638,6 +645,7 @@ done
 # Nothing that can make a commit or move main (only switches, fast-forward pulls, deletions of
 # other branches): done.
 if (( ! real && old <= parsed )) && [[ -z "$ASK_UNKNOWN" ]]; then exit 0; fi
+if (( real )) && [[ -n "$SWITCH_UNKNOWN" ]]; then unknown "the branch $SWITCH_UNKNOWN switches to"; fi
 
 # GIT_DIR / GIT_WORK_TREE set apart from a git command apply to every invocation.
 for g in ${GD_RAW[@]+"${GD_RAW[@]}"}; do check_gitdir "$g" "${BASES[@]}"; done

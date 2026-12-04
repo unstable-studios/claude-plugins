@@ -208,6 +208,18 @@ guard_asks feat "bash -ce with env -C main" "bash -ce 'env -C $T/main git commit
 guard_silent main "post-merge cleanup from main" 'git checkout main && git pull --ff-only && git branch -d feat/x && git push origin --delete feat/x'
 guard_silent feat "pushd and popd between branches" "pushd $T/feat && git commit -m x && popd"
 guard_silent feat "push to \$(git branch --show-current)" 'git push origin "$(git branch --show-current)"'
+# Round 3 repros: a switch to a branch it can't read, and a $( ) push destination other than the
+# current branch.
+guard_asks feat "switch to \$(gh ...), merge and push" 'git switch "$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name)" && git merge --no-ff feat/x && git push'
+guard_asks feat "checkout \$BRANCH, then commit" 'git checkout "$BRANCH" && git commit -am x'
+guard_asks feat "checkout backtick target, then commit" 'git checkout `cat b` && git commit -am x'
+guard_asks feat "checkout @{-1}, then commit" 'git checkout @{-1} && git commit -am x'
+guard_silent feat "switch to \$BRANCH without a commit" 'git switch "$BRANCH"'
+guard_asks feat "push to HEAD:\$(rev-parse origin/HEAD | cut)" 'git push origin "HEAD:$(git rev-parse --abbrev-ref origin/HEAD | cut -d/ -f2)"'
+guard_asks feat "push to feature-\$(git branch --show-current)" 'git push origin "HEAD:x-$(git branch --show-current)"'
+guard_silent feat "push to HEAD:\$(git rev-parse --abbrev-ref HEAD)" 'git push origin "HEAD:$(git rev-parse --abbrev-ref HEAD)"'
+guard_silent feat "push to \`git symbolic-ref --short HEAD\`" 'git push origin `git symbolic-ref --short HEAD`'
+guard_silent feat "push -u origin \$(git branch --show-current)" 'git push -u origin $(git branch --show-current)'
 # Many invocations in one command: git runs once per place.
 repo "$T/mono20" feat/m
 many=""

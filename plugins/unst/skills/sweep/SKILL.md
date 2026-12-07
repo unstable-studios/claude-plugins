@@ -87,7 +87,8 @@ asks.
         <owner>/<repo> --json baseRefName -q .baseRefName` must be `main`. Right after a lower
         merge, poll every 20 s, up to 5 min, for GitHub's retarget; then stop and hold.
      2. **Re-check a moved head.** At review, record in the run log the PR's reviewed SHA and
-        its reviewed base, `git -C <stack-worktree> merge-base <base-sha> <reviewed-sha>` from
+        its reviewed base, `git -C <stack-worktree> fetch origin` then
+        `git -C <stack-worktree> merge-base <base-sha> <reviewed-sha>` from
         `gh pr view <n> -R <owner>/<repo> --json baseRefOid,headRefOid`. Whenever the head differs from the cleared SHA (GitHub rebases the stack after a lower
         PR merges; a rebase the orchestrator asked for also moves it), re-check it. Read
         `<new-head>` from `gh pr view <n> -R <owner>/<repo> --json headRefOid -q .headRefOid`

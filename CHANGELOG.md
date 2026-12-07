@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.8](https://github.com/unstable-studios/claude-plugins/compare/v0.1.7...v0.1.8) (2026-12-07)
+
+
+### Documentation
+
+* **sweep:** use github native stacked prs ([#40](https://github.com/unstable-studios/claude-plugins/issues/40)) ([f75aa43](https://github.com/unstable-studios/claude-plugins/commit/f75aa436295d6cf9e3b84aa963000293930d80ef))
+
 ## [0.1.7](https://github.com/unstable-studios/claude-plugins/compare/v0.1.6...v0.1.7) (2026-12-02)
 
 

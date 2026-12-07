@@ -28,14 +28,16 @@ asks.
    report blockers to it. A process improvement or bug with a known home goes into that repo as
    an issue instead. Checkpoint B lists both in its "Not waiting on you" line.
 2. **PRs into main only.** Branch `<type>/<short-description>`, conventional commits, explicit
-   `git add <paths>`, PR body says `Closes #N`. Stack PRs when one change builds on another: the
-   child's base is the parent branch. Before the parent merges, the orchestrator retargets the
-   child to main (`gh pr edit <child> -R <owner>/<repo> --base main`), because `--delete-branch`
-   on the parent can close a child still based on it for good. After the merge the worker runs
-   `git fetch origin && git rebase --onto origin/main <parent-base-sha>` in the child's worktree
-   (`<parent-base-sha>` is `git merge-base <child> <parent>`, recorded in the run log before the
-   parent merges), pushes with
-   `--force-with-lease`, and the child goes through CI and review again.
+   `git add <paths>`, PR body says `Closes #N`. Stack PRs when one change builds on another, as
+   a GitHub native stack (`gh stack`): the worker builds the branches with `gh stack init` and
+   `gh stack add` in one worktree and opens them with `gh stack submit --auto --open`, or joins
+   PRs that already exist with `gh stack link <n> <n>`. Each PR's base is the branch below it.
+   When the bottom PR merges, GitHub retargets the rest of the stack to main and rebases it on
+   its side, so there's no hand retarget and no `rebase --onto`. A fix-up lower in the stack is
+   committed on that branch, then `gh stack rebase` and `gh stack push` carry it up
+   (`--force-with-lease` to PR branches is allowed). Deleting a merged PR's head branch also
+   retargets plain PRs based on it, so a hand-made stack doesn't close either; it isn't rebased,
+   though, so make stacks with `gh stack`.
 3. **Independent review per PR.** A fresh `unst:reviewer` subagent gets the brief in
    `references/reviewer-brief.md`: the repo path, the PR number and
    `gh pr diff <n> -R <owner>/<repo>`, never the author's summary or conclusions. Reviewers are
@@ -59,8 +61,6 @@ asks.
      and poll (same limits) until each shows in `gh pr checks`; the watch and the bucket check
      then cover them (`pass` or `skipping`, as GitHub counts them). A required check that never
      shows holds the PR for Checkpoint B; never merge without it.
-   - Before merging a stack parent, record each child's `git merge-base <child> <parent>` and
-     retarget the child (rule 2).
    - A finding that predates the PR (a problem the PR doesn't touch) still blocks it until the
      orchestrator files it as an issue and the user says to merge anyway; hold the PR and list it in Checkpoint B.
    - Before merging the next of several PRs, re-read its merge state (`gh pr view <n> -R
@@ -73,6 +73,20 @@ asks.
      run, label) in the run takes `-R`: the orchestrator isn't in any one repo. Then have the worker remove that branch's
      worktree and local branch (`git worktree remove`, `git branch -D`). No `--auto`: the gate has already waited, and an armed
      auto-merge would merge later pushes without review.
+   - A PR in a stack: `gh pr merge` refuses it, and `gh stack merge` can't bypass rules, so merge
+     one PR at a time, bottom first, through GitHub's async merge API:
+     `gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge-async -f sha=<reviewed-sha> -f
+     merge_method=<method> -f merge_action=direct_merge -F bypass_rules=true -q .details.uuid`.
+     `sha` does what `--match-head-commit` does (a moved head answers 400 "Pull request head
+     branch was modified."), and `bypass_rules` what `--admin` does. Poll
+     `gh api repos/<owner>/<repo>/pulls/<n>/merge-async/<uuid> -q .status` every 10 s until
+     `merged`; `failed` says why in `.details.message`. The API doesn't delete the branch: after
+     `merged`, `gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/<branch>`.
+   - After a stack PR merges, GitHub rebases the next one, so its head SHA changes. Before
+     merging it, compare the reviewed change with the rebased one (`git range-diff
+     <old-base>..<reviewed-sha> origin/main..<new-head>`). The same change: record that and the
+     new head in a PR comment, wait for checks on the new head, and merge at the new head.
+     Anything more: rule 3, from the top.
    - If checks never register or sit queued, retry once, then find out why. An environmental
      cause goes in blockers.md (rule 1); otherwise note it on the PR and move on. A PR that
      can't register checks at all (no workflow's path filter matches) still gets its review,
@@ -236,7 +250,7 @@ the issue URL (never delete a note), and run without asking again.
   them at once (rule 9) before evaluating the rest. Record the workers' host clones (made by the
   run or already there) and checked-out branches in the run log for wrap-up.
 - The orchestrator runs the review (rule 3) and the merge gate (rule 4) for every PR, bottom of
-  the stack first, and hands fix-ups and post-merge rebases back to the worker that owns the
+  the stack first, and hands fix-ups and stack syncs back to the worker that owns the
   repo (SendMessage to its agent ID).
 - Keep a run log in the scratchpad: repo, issue, PR, reviewed SHA, review state, CI state,
   merged, worktree path.

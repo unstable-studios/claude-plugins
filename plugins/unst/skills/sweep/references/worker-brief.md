@@ -27,7 +27,9 @@ For each issue:
    the issue has none and the repo has the labels.
 2. Make a worktree for the branch, never work in the main checkout:
    `git -C <path> worktree add ~/.cache/sweep/<repo>/<branch> -b <type>/<short-description> <base>`,
-   where `<base>` is `origin/main` or the parent branch for a stacked PR. In the main checkout
+   where `<base>` is `origin/main`. A stack lives in one worktree: start it with
+   `gh stack init`, add each next branch with `gh stack add`, and open the PRs with
+   `gh stack submit --auto --open`. In the main checkout
    only fetch and add or remove worktrees: never check out, detach, commit or build there.
 3. Make the change in atomic conventional commits; stage explicit paths only. Update every doc
    that mentions what changed. Fix build, lint and runtime warnings you hit. Make multi-line
@@ -53,7 +55,7 @@ For each issue:
 
    Never put a credential into a file to get past a missing one (no npmrc or token file from
    `gh auth token`): open the PR and let CI be the test host, and say so in the test plan.
-5. Push and open the PR: summary, test plan, `Closes #N`, stack parent named in the body. For
+5. Push and open the PR: summary, test plan, `Closes #N`; for a stack, the PR below it named in the body. For
    `unstable-studios` repos, run `link-unstable` if it's on PATH. Wait for CI with
    `gh pr checks <n> -R <owner>/<repo> --watch -i 20` in the background, then read the result
    with `gh pr checks <n> -R <owner>/<repo> --json name,bucket`, not from the tail of the watch
@@ -64,10 +66,10 @@ For each issue:
 Before pushing more commits to an existing PR branch, check the PR is still open
 (`gh pr view <n> -R <owner>/<repo> --json state`). If it merged, start a new branch from main.
 
-After a stack parent merges and you're asked to rebase the child:
-in the child's worktree, `git fetch origin && git rebase --onto origin/main <parent-base-sha>`
-(the merge-base the orchestrator gives you), then `git push --force-with-lease`. Report the new
-head SHA.
+For a fix-up lower in a stack, commit it on that branch, then `gh stack rebase` and
+`gh stack push` to carry it up the stack. When the bottom PR merges, GitHub retargets and
+rebases the rest of the stack itself; if asked, run `gh stack sync` in the worktree and report
+each PR's new head SHA.
 
 After a PR merges and you're told so, remove its worktree and local branch
 (`git worktree remove <path>`, `git branch -D <branch>`).

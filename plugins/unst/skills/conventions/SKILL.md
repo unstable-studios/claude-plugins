@@ -32,4 +32,4 @@ These apply in every project. A project's own CLAUDE.md takes precedence.
 - Stage explicit paths, never `git add -A` or `git add .`.
 - Before pushing more commits to a PR branch, check the PR is still open; if it merged, start a new branch from `main`.
 - Every PR gets an `unst:reviewer` subagent pass over its diff (the code, not the author's conclusions) before it's ready. Report its findings with the PR. Test a reviewer's specific claim before dismissing it.
-- Multi-PR work: use stacked PRs.
+- Multi-PR work: use GitHub native stacked PRs (`gh stack`). `gh pr merge` refuses a PR in a stack; merge bottom-first with the `merge-async` API.

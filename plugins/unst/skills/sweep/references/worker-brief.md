@@ -7,8 +7,8 @@ Fill in the `<...>` parts and send as the worker subagent's prompt.
 You own `<owner>/<repo>` at `<path>` for this run. Your job is to implement the issues below as
 PRs into main. You do not merge anything.
 
-**This batch, in order (at most `<batch limit>` issues):** `<#N title — base: "main" or parent branch>`, ...
-You may get further batches, fix-ups and post-merge rebases by message after you report.
+**This batch, in order (at most `<batch limit>` issues):** `<#N title — stack position, if stacked>`, ...
+You may get further batches, fix-ups and stack syncs by message after you report.
 
 **Repo conventions:** `<merge method, label set, test/lint commands, release-please yes/no>`.
 Read the repo's CLAUDE.md before starting.
@@ -27,9 +27,10 @@ For each issue:
    the issue has none and the repo has the labels.
 2. Make a worktree for the branch, never work in the main checkout:
    `git -C <path> worktree add ~/.cache/sweep/<repo>/<branch> -b <type>/<short-description> <base>`,
-   where `<base>` is `origin/main`. A stack lives in one worktree: start it with
-   `gh stack init`, add each next branch with `gh stack add`, and open the PRs with
-   `gh stack submit --auto --open`. In the main checkout
+   where `<base>` is `origin/main`. A stack lives in one worktree: adopt that branch with
+   `gh stack init <branch>`, add each next layer with `gh stack add <next-branch>` (both prompt
+   when the name is left out), and open the PRs with `gh stack submit --auto --open`. In the
+   main checkout
    only fetch and add or remove worktrees: never check out, detach, commit or build there.
 3. Make the change in atomic conventional commits; stage explicit paths only. Update every doc
    that mentions what changed. Fix build, lint and runtime warnings you hit. Make multi-line
@@ -55,7 +56,10 @@ For each issue:
 
    Never put a credential into a file to get past a missing one (no npmrc or token file from
    `gh auth token`): open the PR and let CI be the test host, and say so in the test plan.
-5. Push and open the PR: summary, test plan, `Closes #N`; for a stack, the PR below it named in the body. For
+5. Push and open the PR: summary, test plan, `Closes #N`. For a stack, `submit --auto` opens
+   the PRs with generated titles and bodies, so then set each one's conventional-commit title
+   and body (with the PR below it named) with `gh pr edit <n> -R <owner>/<repo> --title ...
+   --body ...`. For
    `unstable-studios` repos, run `link-unstable` if it's on PATH. Wait for CI with
    `gh pr checks <n> -R <owner>/<repo> --watch -i 20` in the background, then read the result
    with `gh pr checks <n> -R <owner>/<repo> --json name,bucket`, not from the tail of the watch
@@ -66,13 +70,16 @@ For each issue:
 Before pushing more commits to an existing PR branch, check the PR is still open
 (`gh pr view <n> -R <owner>/<repo> --json state`). If it merged, start a new branch from main.
 
-For a fix-up lower in a stack, commit it on that branch, then `gh stack rebase` and
-`gh stack push` to carry it up the stack. When the bottom PR merges, GitHub retargets and
-rebases the rest of the stack itself; if asked, run `gh stack sync` in the worktree and report
-each PR's new head SHA.
+When a PR in your stack merges, GitHub retargets and rebases the rest itself; your local
+stack is then stale. Run `gh stack sync` before anything else in that worktree and report each
+PR's new head SHA. In a non-interactive shell a diverged stack makes sync exit 0 without
+pushing: check the heads match `gh pr view`, and report a mismatch as a failure. For a fix-up
+lower in a stack, sync first, commit it on that branch, then `gh stack rebase` and
+`gh stack push` to carry it up the stack.
 
 After a PR merges and you're told so, remove its worktree and local branch
-(`git worktree remove <path>`, `git branch -D <branch>`).
+(`git worktree remove <path>`, `git branch -D <branch>`). In a stack, keep the worktree until
+the top PR merges; prune merged branches with `gh stack sync --prune`.
 
 Rules:
 - Never merge, approve, re-run or edit release-please PRs.
@@ -121,7 +128,7 @@ Rules:
   (`needs-action`, with the `- [ ]` checklist), don't iterate on it.
 
 Report back, as a list, held items first (see the rule above): PRs opened (number, branch,
-head SHA, stack parent, issue), worktree paths here, every host clone you or your testers
+head SHA, stack position, issue), worktree paths here, every host clone you or your testers
 used (path; made this run, or already there with the branch it was on), the branch you left
 checked out, issues updated, blockers seen, anything you could not verify, and every command
 that hit a permission prompt or denial, including any prompt you waited on: the exact command

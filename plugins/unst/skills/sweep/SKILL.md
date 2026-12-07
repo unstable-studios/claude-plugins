@@ -32,14 +32,16 @@ asks.
    a GitHub native stack (`gh stack`, installed with `gh extension install github/gh-stack`):
    the worker builds the branches in one worktree with `gh stack init <branch>` and
    `gh stack add <next-branch>` (both prompt when the name is left out), opens them with
-   `gh stack submit --auto --open`, then sets each PR's title and body with `gh pr edit`; or it
-   links PRs that already exist, bottom first, with `gh stack link <bottom-pr> <next-pr> ...`.
+   `gh stack submit --auto --open`, then sets each PR's title and body with `gh pr edit`. To
+   stack branches that already have PRs, `gh stack init <bottom-branch> <next-branch> ...`
+   adopts them locally and `gh stack sync` links their PRs on GitHub (`gh stack link` alone
+   leaves no local stack, so `sync`, `rebase` and `push` then fail).
    Each PR's base is the branch below it. When the bottom PR merges, GitHub retargets the rest
    of the stack to main and rebases it on its side, so there's no hand retarget and no
    `rebase --onto`. A fix-up lower in the stack is committed on that branch, then
    `gh stack rebase` and `gh stack push` carry it up. PRs chained by base branch but not linked
-   as a stack are retargeted when the lower branch is deleted, but not rebased; link them with
-   `gh stack link`.
+   as a stack are retargeted when the lower branch is deleted, but not rebased; stack them as
+   above.
 3. **Independent review per PR.** A fresh `unst:reviewer` subagent gets the brief in
    `references/reviewer-brief.md`: the repo path, the PR number and
    `gh pr diff <n> -R <owner>/<repo>`, never the author's summary or conclusions. Reviewers are
@@ -74,34 +76,41 @@ asks.
      repos required checks and the up-to-date rule. The `unst:reviewer` subagent and this gate stand
      in for them, so merge only through the gate. Every repo-scoped `gh` command (pr, issue,
      run, label) in the run takes `-R`: the orchestrator isn't in any one repo. Then have the worker remove that branch's
-     worktree and local branch (for a stack, only after its top PR merges; see below) (`git worktree remove`, `git branch -D`). No `--auto`: the gate has already waited, and an armed
+     worktree and local branch (`git worktree remove`, `git branch -D`; for a stack, see below). No `--auto`: the gate has already waited, and an armed
      auto-merge would merge later pushes without review.
    - A PR in a stack: `gh pr merge` refuses it, and `gh stack merge` can't bypass rules, so merge
      one PR at a time, bottom first, through GitHub's async merge API. A call on a higher PR
-     merges every open PR below it too, unreviewed, so first check that
-     `gh pr view <n> -R <owner>/<repo> --json baseRefName -q .baseRefName` is `main`; anything
-     else, stop. Then
+     merges every open PR below it too, unreviewed, and `bypass_rules` works only on the bottom
+     PR, so first check that `gh pr view <n> -R <owner>/<repo> --json baseRefName -q
+     .baseRefName` is `main`. Right after a lower merge GitHub may not have retargeted it yet:
+     re-read after 20 s, then stop if it still isn't. Then
      `gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge-async -f sha=<head-sha> -f
      merge_method=<method> -f merge_action=direct_merge -F bypass_rules=true`, where
-     `<head-sha>` is the SHA the gate cleared. `sha` does what `--match-head-commit` does (a
-     moved head answers 400 "Pull request head branch was modified."), and `bypass_rules` what
-     `--admin` does. A 202 carries the request's `.details.uuid`; a 409 means one is already
-     pending, and its body carries that uuid: poll it, don't PUT again; a 200 with `status`
-     `merged` is done. Poll `gh api repos/<owner>/<repo>/pulls/<n>/merge-async/<uuid> -q .status`
-     every 10 s until `merged`; `failed` says why in `.details.message`. The API doesn't delete
-     the branch: after `merged`, `gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/<branch>`
-     (a 422 "Reference does not exist" means GitHub already deleted it; that's fine). Keep the
-     stack's worktree until its top PR merges; the worker prunes merged branches with
-     `gh stack sync --prune`.
-   - After a stack PR merges, GitHub rebases the next one, so its head SHA changes. Before
-     merging it, have the worker run `gh stack sync`, then in its worktree compare the reviewed
-     change with the rebased one: `git fetch origin`, then `git range-diff
-     <lower-reviewed-sha>..<reviewed-sha> origin/main..<new-head>`, where `<lower-reviewed-sha>`
-     is the reviewed head of the PR that just merged and `<reviewed-sha>` this PR's, both from
-     the run log (the worktree still has both commits; a fresh clone may not, so run it there).
-     The same change: record that and the new head in a PR comment, run this rule's first three
-     bullets on the new head, and merge with `sha=<new-head>`. Anything more: rule 3, from the
-     top.
+     `<head-sha>` is the SHA the gate cleared. `sha` does what `--match-head-commit` does, and
+     `bypass_rules` what `--admin` does. Read the reply body's `.status`: `pending` or
+     `enqueued` with `.details.uuid` means poll it; `merged` is done; a reply that already has a
+     request pending (`gh api` exits 1) carries that uuid: poll it, don't PUT again. Any other
+     error, such as 400 "Pull request head branch was modified.", means stop and run the gate
+     again. Poll `gh api repos/<owner>/<repo>/pulls/<n>/merge-async/<uuid> -q .status` every
+     10 s, up to 10 min, until `merged`; `failed` says why in `.details.message`, and a poll
+     that runs out holds the PR for Checkpoint B.
+   - The API doesn't delete the branch. After `merged`, wait until the next PR's `baseRefName`
+     is `main` (poll every 20 s, up to 5 min), then
+     `gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/<branch>` (a 422 "Reference does not
+     exist" means GitHub already deleted it; that's fine). Deleting it first moves the rest of
+     the stack onto a new base without rebasing it. Keep the stack's worktree until its top PR
+     merges; the worker prunes merged branches with `gh stack sync --prune`.
+   - When a PR is reviewed, record its base SHA in the run log with its reviewed SHA
+     (`gh pr view <n> -R <owner>/<repo> --json baseRefOid,headRefOid`). After a stack PR
+     merges, GitHub rebases the next one, so its head SHA changes. Before merging it, have the
+     worker run `gh stack sync`, then read
+     `<new-head>` with `gh pr view <n> -R <owner>/<repo> --json headRefOid -q .headRefOid`,
+     and compare the change yourself, not the worker:
+     `git -C <stack-worktree> fetch origin`, then `git -C <stack-worktree> range-diff
+     <reviewed-base-sha>..<reviewed-sha> origin/main..<new-head>` (that worktree still has the
+     reviewed commits; a fresh clone may not). The same change: record that and the new head in
+     a PR comment, run this rule's first three bullets on the new head, and merge with
+     `sha=<new-head>`. Anything more: rule 3, from the top.
    - If checks never register or sit queued, retry once, then find out why. An environmental
      cause goes in blockers.md (rule 1); otherwise note it on the PR and move on. A PR that
      can't register checks at all (no workflow's path filter matches) still gets its review,
@@ -198,7 +207,7 @@ asks.
 - Resolve each repo: `find-repo <name>`; owner from `git remote get-url origin`. Clone missing
   ones with `ghq get`.
 - Per repo: working tree clean, on main, `git pull --ff-only`. Dirty tree → don't touch it, note it.
-- `gh auth status`; `gh stack --help` answers (else `gh extension install github/gh-stack`); Rabbithole tools reachable (`mcp__rabbithole__list_tags`); SSH to
+- `gh auth status`; `gh --version` is 2.90.0 or later and `gh stack --help` answers (else `gh extension install github/gh-stack`); Rabbithole tools reachable (`mcp__rabbithole__list_tags`); SSH to
   echo-turbine and echo-macaroni answers.
 - Read each repo's CLAUDE.md, CONTRIBUTING, `release-please-config.json`, and recent merged PRs
   to learn its conventions, merge method and label set.

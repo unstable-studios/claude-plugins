@@ -27,11 +27,14 @@ For each issue:
    the issue has none and the repo has the labels.
 2. Make a worktree for the branch, never work in the main checkout:
    `git -C <path> worktree add ~/.cache/sweep/<repo>/<branch> -b <type>/<short-description> <base>`,
-   where `<base>` is `origin/main`. A stack lives in one worktree: adopt that branch with
-   `gh stack init <branch>`, add each next layer with `gh stack add <next-branch>` (both prompt
-   when the name is left out), and open the PRs with `gh stack submit --auto --open`. In the
-   main checkout
-   only fetch and add or remove worktrees: never check out, detach, commit or build there.
+   where `<base>` is `origin/main`. A stack lives in one worktree: for its first issue, make the
+   worktree and adopt the branch with `gh stack init <branch>`; for each later issue, skip
+   `worktree add` and run `gh stack add <next-branch>` in that worktree (both prompt when the
+   name is left out). After each layer is committed, `gh stack submit --auto --open` opens its
+   PR (running it again adds the new ones). In the main checkout only fetch and add or remove
+   worktrees: never check out, detach, commit or build there. The exception is `gh stack sync`
+   and `rebase`, which fast-forward `main` there too; if the main checkout isn't clean they
+   can't, so report that rather than touching it.
 3. Make the change in atomic conventional commits; stage explicit paths only. Update every doc
    that mentions what changed. Fix build, lint and runtime warnings you hit. Make multi-line
    edits with the Edit tool, not scripted heredocs, and remove files by explicit path.
@@ -73,7 +76,9 @@ Before pushing more commits to an existing PR branch, check the PR is still open
 When a PR in your stack merges, GitHub retargets and rebases the rest itself; your local
 stack is then stale. Run `gh stack sync` before anything else in that worktree and report each
 PR's new head SHA. In a non-interactive shell a diverged stack makes sync exit 0 without
-pushing: check the heads match `gh pr view`, and report a mismatch as a failure. For a fix-up
+pushing: check the heads match `gh pr view`, and report a mismatch as a failure. A conflict
+during sync, or a retargeted base that needs `--accept-base-change`, stops it: resolve it,
+push, and report that the stack needs review again, or report it as held. For a fix-up
 lower in a stack, sync first, commit it on that branch, then `gh stack rebase` and
 `gh stack push` to carry it up the stack.
 

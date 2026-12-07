@@ -32,7 +32,7 @@ asks.
    a GitHub native stack (`gh stack`, installed with `gh extension install github/gh-stack`):
    the worker builds the branches in one worktree with `gh stack init <branch>` and
    `gh stack add <next-branch>` (both prompt when the name is left out), opens them with
-   `gh stack submit --auto --open`, then sets each PR's title and body with `gh pr edit`. To
+   `gh stack submit --auto` (see the worker brief for `--open` and drafts), then sets each PR's title and body with `gh pr edit`. To
    stack branches that already have PRs, `gh stack init <bottom-branch> <next-branch> ...`
    adopts them locally; then `gh stack rebase` and `gh stack push` chain them,
    `gh stack link <bottom-pr> <next-pr> ...` links the PRs on GitHub, and `gh pr view --json
@@ -87,9 +87,9 @@ asks.
         <owner>/<repo> --json baseRefName -q .baseRefName` must be `main`. Right after a lower
         merge, poll every 20 s, up to 5 min, for GitHub's retarget; then stop and hold.
      2. **Re-check a moved head.** At review, record in the run log the PR's reviewed SHA and
-        its reviewed base, `git merge-base <base-sha> <reviewed-sha>` from
-        `gh pr view <n> -R <owner>/<repo> --json baseRefOid,headRefOid`. When GitHub rebases the
-        stack (after a lower PR merges, or because main moved), the head changes. Read
+        its reviewed base, `git -C <stack-worktree> merge-base <base-sha> <reviewed-sha>` from
+        `gh pr view <n> -R <owner>/<repo> --json baseRefOid,headRefOid`. Whenever the head differs from the cleared SHA (GitHub rebases the stack after a lower
+        PR merges; a rebase the orchestrator asked for also moves it), re-check it. Read
         `<new-head>` from `gh pr view <n> -R <owner>/<repo> --json headRefOid -q .headRefOid`
         and compare the change yourself, not the worker, in the stack's worktree (it still has
         the reviewed commits): `git -C <stack-worktree> fetch origin`, then
@@ -105,7 +105,7 @@ asks.
         anything else (`enqueued` included) means stop and hold. On exit 1, a body with
         `.details.uuid` means a request is already pending: poll it, don't PUT again; any other
         error, such as 400 "Pull request head branch was modified.", means stop and run the
-        gate again. Poll with `gh api repos/<owner>/<repo>/pulls/<n>/merge-async/<uuid> --jq
+        gate again; a 400 because the PR is still a draft holds it instead. Poll with `gh api repos/<owner>/<repo>/pulls/<n>/merge-async/<uuid> --jq
         '[.status, .details.message // ""] | @tsv'` every 10 s, up to 10 min, until `merged`.
         `failed` gives the reason. When it says the stack isn't linear (main moved), have the
         worker run `gh stack rebase` and `gh stack push`, then go back to step 2 for every PR
@@ -117,7 +117,8 @@ asks.
         rebasing it. Then `gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/<branch>` (a
         422 "Reference does not exist" means GitHub already deleted it; that's fine). Keep the
         stack's worktree until its top PR merges; after each merge the worker runs
-        `gh stack sync --prune`.
+        `gh stack sync --prune` and reports the new heads. Start the next PR's step 1 only
+        after that report, and read its `<new-head>` in step 2 after it.
    - If checks never register or sit queued, retry once, then find out why. An environmental
      cause goes in blockers.md (rule 1); otherwise note it on the PR and move on. A PR that
      can't register checks at all (no workflow's path filter matches) still gets its review,

@@ -33,7 +33,8 @@ For each issue:
    name is left out). After each layer is committed, `gh stack submit --auto` opens its PR
    (running it again adds the new ones); pass `--open` only on the first submit, since it
    also marks every existing PR in the stack ready, including one the orchestrator made a
-   draft. In the main checkout only fetch and add or remove
+   draft. Later submits open drafts, so mark each new PR ready with
+   `gh pr ready <n> -R <owner>/<repo>`. In the main checkout only fetch and add or remove
    worktrees: never check out, detach, commit or build there. The exception is `gh stack sync`
    and `rebase`, which fast-forward `main` there too; if the main checkout isn't clean they
    can't, so report that rather than touching it.
@@ -76,8 +77,8 @@ Before pushing more commits to an existing PR branch, check the PR is still open
 (`gh pr view <n> -R <owner>/<repo> --json state`). If it merged, start a new branch from main.
 
 When a PR in your stack merges, GitHub retargets and rebases the rest itself; your local
-stack is then stale. Don't sync or push the stack while the orchestrator is merging it; once
-told a PR merged, sync. Run `gh stack sync` before anything else in that worktree and report each
+stack is then stale. Don't sync or push the stack while the orchestrator is merging it, unless it asks for a
+rebase and push; once told a PR merged, sync. Run `gh stack sync` before anything else in that worktree and report each
 PR's new head SHA. In a non-interactive shell a diverged stack makes sync exit 0 without
 pushing: check the heads match `gh pr view`, and report a mismatch as a failure. A conflict
 during sync, or a retargeted base that needs `--accept-base-change`, stops it: resolve it,

@@ -65,6 +65,7 @@ case nearby, say so in the PR and ask.
 ## Process
 
 - Commits added after a review need their own review before merging.
-- Squash-merging the bottom of a stack leaves the PR above it in conflict.
-  Rebase it onto `main` before asking for the merge.
+- Build stacks with `gh stack`: when the bottom PR merges, GitHub rebases
+  the next one onto `main`. Review its new head (range-diff) before asking
+  for the merge.
 - "Merge all" covers the PRs as they were when it was said.

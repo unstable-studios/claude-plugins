@@ -12,12 +12,16 @@ This is a user-invokable skill. Run it as `/unst:pr` or `/unst:pr <base-branch>`
 
 - If an argument is provided (e.g., `/unst:pr develop`), use it as the base branch
 - If no argument is provided, default to `main`
-- For more than one PR that build on each other, use a native stack instead of chained base
-  branches: `gh stack init`/`gh stack add`, then `gh stack submit --auto --open`, then set each
-  PR's title and body with `gh pr edit`
 - The argument string is: `$ARGUMENTS`
 
 ## Workflow
+
+For more than one PR that build on each other, use a native stack instead of chained base
+branches. Make each branch with `gh stack init <first-branch>`, then
+`gh stack add <next-branch>` (both prompt if the name is left out), committing on each as in
+step 1. Instead of steps 2 and 4, run `gh stack submit --auto --open`, then set each PR's
+title and body (step 4's format, naming the PR below it) with
+`gh pr edit <n> --title ... --body ...`. Steps 5 and 6 then run once per PR in the stack.
 
 ### 1. Branch and commit
 

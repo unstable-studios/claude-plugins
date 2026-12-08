@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.9](https://github.com/unstable-studios/claude-plugins/compare/v0.1.8...v0.1.9) (2026-12-08)
+
+
+### Documentation
+
+* **sweep:** merge a whole stack in one call on its top PR ([#42](https://github.com/unstable-studios/claude-plugins/issues/42)) ([ee04ccd](https://github.com/unstable-studios/claude-plugins/commit/ee04ccd9a148c85ec9b694663f2f36eaed6bebb3))
+
 ## [0.1.8](https://github.com/unstable-studios/claude-plugins/compare/v0.1.7...v0.1.8) (2026-12-07)
 
 

@@ -40,7 +40,8 @@ asks.
    `sync`, `rebase` and `push` then fail).
    Each PR's base is the branch below it. The whole stack merges in one call on its top PR
    (rule 4); when only its lower part merges, GitHub retargets the rest to main and rebases it
-   on its side, so there's no hand retarget and no `rebase --onto`. A fix-up lower in the stack is committed on that branch, then
+   on its side, so there's no hand retarget and no `rebase --onto`. A fix-up lower in the
+   stack is committed on that branch, then
    `gh stack rebase` and `gh stack push` carry it up. PRs chained by base branch but not linked
    as a stack are retargeted when the lower branch is deleted, but not rebased; stack them as
    above.
@@ -81,46 +82,53 @@ asks.
      worktree and local branch (`git worktree remove`, `git branch -D`; for a stack, see below). No `--auto`: the gate has already waited, and an armed
      auto-merge would merge later pushes without review.
    - A stack merges whole, in one call on its top PR. `gh pr merge` refuses a PR in a stack;
-     GitHub's async merge API merges the PR it's called on and every open PR below it,
-     atomically: if a rule refuses any of them, none merges. So clear the whole stack first:
-     1. **Clear every PR.** Each PR in the stack passes rule 3 and this rule's bullets above
-        on its current head. Record each PR's cleared SHA and its reviewed base
-        (`git -C <stack-worktree> fetch origin`, then `git -C <stack-worktree> merge-base
-        <base-sha> <head-sha>` from `gh pr view <n> -R <owner>/<repo> --json
-        baseRefOid,headRefOid`) in the run log. A PR held for any reason holds every PR above
-        it; the PRs below it can still merge with a call on the highest cleared one.
-     2. **Check the stack as GitHub sees it.** `gh api 'repos/<owner>/<repo>/stacks?pull_request=<top>'
+     GitHub's async merge API merges the PR it's called on and every unmerged PR below it,
+     atomically: if a rule refuses any of them, none merges. `<target>` is the top PR, or,
+     when a PR in the stack is held, the highest cleared PR below it (a held PR holds every
+     PR above it). Then:
+     1. **Clear every PR up to `<target>`.** Each passes rule 3 and, on its current head, this
+        rule's check waits, the predating-finding hold and the merge-state re-read. Record each
+        PR's cleared SHA and reviewed base (`git -C <stack-worktree> fetch origin`, then
+        `git -C <stack-worktree> merge-base <base-sha> <head-sha>` from `gh pr view <n> -R
+        <owner>/<repo> --json baseRefOid,headRefOid`) in the run log. Upper PRs run CI while
+        their base is the branch below; if one registers no checks, the "can't register
+        checks" bullet below applies.
+     2. **Check the stack as GitHub sees it.** `gh api 'repos/<owner>/<repo>/stacks?pull_request=<target>'
         -H 'X-GitHub-Api-Version: 2026-03-10' --jq '.[0].pull_requests[] | [.number, .state,
-        .draft, .head.sha] | @tsv'` lists the stack bottom first. Every PR up to the one you
-        call on must be open, not a draft, and at its cleared SHA; there must be no PR in the
-        list you didn't clear. A moved head (a rebase the orchestrator asked for, or a worker
-        push) gets a range-diff, done by you, not the worker, in the stack's worktree:
+        .draft, .merged_at // "", .head.ref, .head.sha] | @tsv'` lists the stack bottom first.
+        Empty output or a jq error means GitHub doesn't see a stack: stop and hold. Every
+        unmerged PR (no `merged_at`) up to and including `<target>` must be open, not a draft,
+        cleared, and at its cleared SHA. A moved head (a rebase the orchestrator asked for, or
+        a worker push) gets a range-diff, done by you, not the worker, in the stack's worktree:
         `git -C <stack-worktree> fetch origin`, then `git -C <stack-worktree> range-diff
-        <reviewed-base>..<cleared-sha> <new-base>..<new-head>`. The same change: record that
-        and the new head in a PR comment, run this rule's first three bullets on the new
-        head, and use it as the cleared SHA. Anything more: rule 3, from the top.
-     3. **Merge.** `gh api -X PUT repos/<owner>/<repo>/pulls/<top>/merge-async
-        -H 'X-GitHub-Api-Version: 2026-03-10' -f sha=<top-cleared-sha> -f merge_method=<method>
-        -f merge_action=direct_merge`, with no `bypass_rules`. `sha` does what
-        `--match-head-commit` does. On exit 0, read the body's `.status`: `pending` means
-        poll `.details.uuid`; `merged` is done; anything else (`enqueued` included) means stop
-        and hold. On exit 1, a body with `.details.uuid` means a request is already pending:
-        poll it, don't PUT again; any other error, such as 400 "Pull request head branch was
-        modified.", means stop and run the gate again; a 400 because a PR is still a draft
-        holds it instead. Poll with `gh api repos/<owner>/<repo>/pulls/<top>/merge-async/<uuid>
-        -H 'X-GitHub-Api-Version: 2026-03-10' --jq '[.status, .details.message // ""] | @tsv'`
-        every 10 s, up to 10 min, until `merged`. `failed` gives the reason. When it says the
-        stack isn't linear (main moved), have the worker run `gh stack rebase` and
-        `gh stack push`, then go back to step 2. Any other `failed`, or a poll that runs out,
-        holds the stack for Checkpoint B.
-     4. **Confirm and clean up.** Step 2's list must now show `merged_at` on every PR you
-        merged. The API doesn't delete branches: delete each merged one with `gh api -X DELETE
-        repos/<owner>/<repo>/git/refs/heads/<branch>` (a 422 "Reference does not exist" means
-        GitHub already deleted it). If part of the stack stays open, first wait until its
-        bottom PR's `baseRefName` is `main` (every 20 s, up to 5 min; on timeout leave the
-        branches and hold): deleting a branch earlier moves the PR above it onto a new base
-        without rebasing it. Then the worker runs `gh stack sync --prune` and reports, and
-        removes the stack's worktree once nothing in it is open.
+        <reviewed-base>..<cleared-sha> <new-base>..<new-head>`, where `<new-base>` is the
+        `head.sha` of the PR below it in this list, or `origin/main` for the lowest unmerged
+        PR. The same change: record that and the new head in a PR comment, run step 1's
+        checks on the new head, and use it as the cleared SHA. Anything more: rule 3, from the
+        top.
+     3. **Merge.** `gh api -X PUT repos/<owner>/<repo>/pulls/<target>/merge-async
+        -H 'X-GitHub-Api-Version: 2026-03-10' -f sha=<target-cleared-sha>
+        -f merge_method=<method> -f merge_action=direct_merge`, with no `bypass_rules`. `sha`
+        does what `--match-head-commit` does. On exit 0, read the body's `.status`: `pending`
+        means poll `.details.uuid`; `merged` is done; anything else (`enqueued` included) means
+        stop and hold. On exit 1, a body with `.details.uuid` means a request is already
+        pending: poll it, don't PUT again; any other error, such as 400 "Pull request head
+        branch was modified.", means stop and run the gate again; a 400 because a PR is still
+        a draft holds it instead. Poll with `gh api
+        repos/<owner>/<repo>/pulls/<target>/merge-async/<uuid> -H 'X-GitHub-Api-Version:
+        2026-03-10' --jq '[.status, .details.message // ""] | @tsv'` every 10 s, up to 10 min,
+        until `merged`. `failed` gives the reason. When it says the stack isn't linear (main
+        moved), have the worker run `gh stack rebase` and `gh stack push`, then go back to
+        step 2. Any other `failed`, or a poll that runs out, holds the stack for Checkpoint B.
+     4. **Confirm and clean up.** Run step 2's command again: every PR up to `<target>` must
+        show a `merged_at`. The API doesn't delete branches: delete each merged one (its
+        `head.ref`) with `gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/<branch>` (a
+        422 "Reference does not exist" means GitHub already deleted it). If part of the stack
+        stays open, first wait until the lowest still-open PR's `baseRefName` is `main`
+        (every 20 s, up to 5 min; on timeout leave the branches and hold): deleting a branch
+        earlier moves the PR above it onto a new base without rebasing it. Then the worker
+        runs `gh stack sync --prune` and reports, and removes the stack's worktree once
+        nothing in it is open.
    - If checks never register or sit queued, retry once, then find out why. An environmental
      cause goes in blockers.md (rule 1); otherwise note it on the PR and move on. A PR that
      can't register checks at all (no workflow's path filter matches) still gets its review,
@@ -284,7 +292,7 @@ the issue URL (never delete a note), and run without asking again.
   them at once (rule 9) before evaluating the rest. Record the workers' host clones (made by the
   run or already there) and checked-out branches in the run log for wrap-up.
 - The orchestrator runs the review (rule 3) and the merge gate (rule 4) for every PR, merges
-  each stack whole once all of it is clear, and hands fix-ups and stack syncs back to the worker that owns the
+  each stack whole once all of it is clear (or the part below a held PR, rule 4), and hands fix-ups and stack syncs back to the worker that owns the
   repo (SendMessage to its agent ID).
 - Keep a run log in the scratchpad: repo, issue, PR, reviewed SHA, reviewed base (stacked PRs), review state, CI state,
   merged, worktree path.

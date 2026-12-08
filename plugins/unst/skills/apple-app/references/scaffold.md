@@ -99,7 +99,9 @@ One script, run by CI and by hand:
 `.github/workflows/ci.yml` on pull requests and `main`: a matrix with one
 job per supported iOS, each setting `DEVELOPER_DIR` to an installed Xcode
 and running `scripts/test <ios major>`. `permissions: contents: read`,
-a concurrency group that cancels superseded PR runs, a timeout.
+a concurrency group per workflow and PR that cancels only on a new head
+SHA (`cancel-in-progress: ${{ github.event.action == 'synchronize' }}`),
+a timeout.
 
 Runner labels and installed Xcode paths change. Read them from
 https://github.com/actions/runner-images#available-images when you write

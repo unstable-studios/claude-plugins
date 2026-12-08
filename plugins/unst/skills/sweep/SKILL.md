@@ -81,11 +81,11 @@ asks.
      run, label) in the run takes `-R`: the orchestrator isn't in any one repo. Then have the worker remove that branch's
      worktree and local branch (`git worktree remove`, `git branch -D`; for a stack, see below). No `--auto`: the gate has already waited, and an armed
      auto-merge would merge later pushes without review.
-   - A stack merges whole, in one call on its top PR. `gh pr merge` refuses a PR in a stack;
+   - A stack merges whole, in one call on `<target>` (defined below). `gh pr merge` refuses a PR in a stack;
      GitHub's async merge API merges the PR it's called on and every unmerged PR below it,
      atomically: if a rule refuses any of them, none merges. `<target>` is the top PR, or,
      when a PR in the stack is held, the highest cleared PR below it (a held PR holds every
-     PR above it). Then:
+     PR above it; when the bottom PR is held, there's no `<target>` and nothing merges). Then:
      1. **Clear every PR up to `<target>`.** Each passes rule 3 and, on its current head, this
         rule's check waits, the predating-finding hold and the merge-state re-read. Record each
         PR's cleared SHA and reviewed base (`git -C <stack-worktree> fetch origin`, then
@@ -121,7 +121,7 @@ asks.
         moved), have the worker run `gh stack rebase` and `gh stack push`, then go back to
         step 2. Any other `failed`, or a poll that runs out, holds the stack for Checkpoint B.
      4. **Confirm and clean up.** Run step 2's command again: every PR up to `<target>` must
-        show a `merged_at`. The API doesn't delete branches: delete each merged one (its
+        show a `merged_at`; if one doesn't, hold the stack for Checkpoint B. The API doesn't delete branches: delete each merged one (its
         `head.ref`) with `gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/<branch>` (a
         422 "Reference does not exist" means GitHub already deleted it). If part of the stack
         stays open, first wait until the lowest still-open PR's `baseRefName` is `main`

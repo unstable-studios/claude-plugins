@@ -11,9 +11,7 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: true
+# No concurrency group: a run cancelled by one fails the required `ci-ok` check (unstable-studios/.github#100); duplicate and superseded runs run to completion.
 
 env:
   # The Claude Code release `claude plugin validate` runs from. Bump it here.

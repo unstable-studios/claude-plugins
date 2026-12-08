@@ -99,7 +99,8 @@ One script, run by CI and by hand:
 `.github/workflows/ci.yml` on pull requests and `main`: a matrix with one
 job per supported iOS, each setting `DEVELOPER_DIR` to an installed Xcode
 and running `scripts/test <ios major>`. `permissions: contents: read`,
-a concurrency group that cancels superseded PR runs, a timeout.
+no concurrency group (a cancelled run fails the required `ci-gate` check),
+a timeout.
 
 Runner labels and installed Xcode paths change. Read them from
 https://github.com/actions/runner-images#available-images when you write

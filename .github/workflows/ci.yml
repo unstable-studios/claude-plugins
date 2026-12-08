@@ -11,16 +11,13 @@ on:
 permissions:
   contents: read
 
-# Only a new head SHA (`synchronize`) cancels the run in progress, which is for
-# an older SHA. Any other run for this PR or branch (another event for the same
-# SHA, or a push) waits for it instead: a cancelled run would still report a
-# failed gate, and the "CI gate" ruleset can read that one
-# (unstable-studios/.github#100).
-# A waiting run that a newer one replaces is cancelled before any job starts,
-# so it reports nothing.
+# Runs are keyed per PR or branch and head SHA, and never cancel: a cancelled run
+# fails ci-gate, and the "CI gate" ruleset can read that one
+# (unstable-studios/.github#100). A second run for the same SHA waits for the
+# first; a run for an older SHA finishes.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
 
 env:
   # The Claude Code release `claude plugin validate` runs from. Bump it here.

@@ -11,13 +11,7 @@ on:
 permissions:
   contents: read
 
-# Runs are keyed per PR or branch and head SHA, and never cancel: a cancelled run
-# fails ci-gate, and the "CI gate" ruleset can read that one
-# (unstable-studios/.github#100). A second run for the same SHA waits for the
-# first; a run for an older SHA finishes.
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
-  cancel-in-progress: false
+# No concurrency group: a run cancelled by one fails the required `ci-ok` check (unstable-studios/.github#100); duplicate and superseded runs run to completion.
 
 env:
   # The Claude Code release `claude plugin validate` runs from. Bump it here.

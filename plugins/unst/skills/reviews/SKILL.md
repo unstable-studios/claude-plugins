@@ -70,7 +70,7 @@ Group by urgency:
 Based on what was found, offer actionable options:
 
 - If changes were requested: offer to check out that branch and address the feedback
-- If approved with no unresolved comments: offer to merge with `gh pr merge <number> --squash --delete-branch` (for a PR in a native stack, which `gh pr merge` refuses: bottom first through the `merge-async` API, as the `unst:sweep` skill's merge gate does)
+- If approved with no unresolved comments: offer to merge with `gh pr merge <number> --squash --delete-branch` (for a PR in a native stack, which `gh pr merge` refuses: the whole stack in one `merge-async` call on its top PR once every PR in it is approved and green, as the `unst:sweep` skill's merge gate does)
 - If there are review comments to respond to: offer to check out the branch
 
 Ask the user what they'd like to do. If they pick a PR to work on, check out the branch:

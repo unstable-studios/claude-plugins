@@ -38,9 +38,9 @@ asks.
    `gh stack link <bottom-pr> <next-pr> ...` links the PRs on GitHub, and `gh pr view --json
    baseRefName` on each confirms the chain (`gh stack link` alone leaves no local stack, so
    `sync`, `rebase` and `push` then fail).
-   Each PR's base is the branch below it. When the bottom PR merges, GitHub retargets the rest
-   of the stack to main and rebases it on its side, so there's no hand retarget and no
-   `rebase --onto`. A fix-up lower in the stack is committed on that branch, then
+   Each PR's base is the branch below it. The whole stack merges in one call on its top PR
+   (rule 4); when only its lower part merges, GitHub retargets the rest to main and rebases it
+   on its side, so there's no hand retarget and no `rebase --onto`. A fix-up lower in the stack is committed on that branch, then
    `gh stack rebase` and `gh stack push` carry it up. PRs chained by base branch but not linked
    as a stack are retargeted when the lower branch is deleted, but not rebased; stack them as
    above.
@@ -60,9 +60,8 @@ asks.
      `gh pr checks <n> -R <owner>/<repo> --json name,bucket` that every bucket is `pass` or `skipping`. Exit code 8
      means pending, not done. Run watch loops over a list of ids under `bash -c`: zsh doesn't
      split `$var` into words.
-   - Before that watch, wait for the repo's required checks by name, since `--admin` and
-     `bypass_rules` (below) skip them on rulesets the user can bypass, and a check from an outside app can register
-     after the others finish. Read them with `gh api repos/<owner>/<repo>/rules/branches/<base>
+   - Before that watch, wait for the repo's required checks by name, since a check from an
+     outside app can register after the others finish. Read them with `gh api repos/<owner>/<repo>/rules/branches/<base>
      --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]'`
      (for every PR in a stack, `<base>` is the trunk, `main`: a stack's requirements come from
      its bottom PR's base) and poll (same limits) until each shows in `gh pr checks`; the watch and the bucket check
@@ -72,54 +71,56 @@ asks.
      orchestrator files it as an issue and the user says to merge anyway; hold the PR and list it in Checkpoint B.
    - Before merging the next of several PRs, re-read its merge state (`gh pr view <n> -R
      <owner>/<repo> --json mergeStateStatus,mergeable`); a conflict follows rule 3.
-   - Merge with `gh pr merge <n> -R <owner>/<repo> --<method> --admin --match-head-commit
-     <reviewed-sha> --delete-branch`, using the repo's allowed method. `--admin` uses every
-     ruleset bypass the user has: the org "Main" ruleset's one required approval, and on some
-     repos required checks and the up-to-date rule. The `unst:reviewer` subagent and this gate stand
-     in for them, so merge only through the gate. Every repo-scoped `gh` command (pr, issue,
+   - Merge with `gh pr merge <n> -R <owner>/<repo> --<method> --match-head-commit
+     <reviewed-sha> --delete-branch`, using the repo's allowed method. No `--admin`: the org
+     "Main" ruleset needs a PR but no approval, so the `unst:reviewer` subagent and this gate
+     are the review, and a repo's required checks (a "CI gate" ruleset with no bypass) hold
+     the merge until they pass. A rule that still refuses the merge holds the PR for
+     Checkpoint B; never bypass it. Every repo-scoped `gh` command (pr, issue,
      run, label) in the run takes `-R`: the orchestrator isn't in any one repo. Then have the worker remove that branch's
      worktree and local branch (`git worktree remove`, `git branch -D`; for a stack, see below). No `--auto`: the gate has already waited, and an armed
      auto-merge would merge later pushes without review.
-   - A PR in a stack: `gh pr merge` refuses it, and `gh stack merge` can't bypass rules, so merge
-     one PR at a time, bottom first, through GitHub's async merge API, in these steps:
-     1. **Bottom-PR guard.** A call on a higher PR merges every open PR below it too,
-        unreviewed, and `bypass_rules` works only on the bottom PR. `gh pr view <n> -R
-        <owner>/<repo> --json baseRefName -q .baseRefName` must be `main`. Right after a lower
-        merge, poll every 20 s, up to 5 min, for GitHub's retarget; then stop and hold.
-     2. **Re-check a moved head.** At review, record in the run log the PR's reviewed SHA and
-        its reviewed base, `git -C <stack-worktree> fetch origin` then
-        `git -C <stack-worktree> merge-base <base-sha> <reviewed-sha>` from
-        `gh pr view <n> -R <owner>/<repo> --json baseRefOid,headRefOid`. Whenever the head differs from the cleared SHA (GitHub rebases the stack after a lower
-        PR merges; a rebase the orchestrator asked for also moves it), re-check it. Read
-        `<new-head>` from `gh pr view <n> -R <owner>/<repo> --json headRefOid -q .headRefOid`
-        and compare the change yourself, not the worker, in the stack's worktree (it still has
-        the reviewed commits): `git -C <stack-worktree> fetch origin`, then
-        `git -C <stack-worktree> range-diff <reviewed-base>..<reviewed-sha>
-        origin/main..<new-head>`. The same change: record that and the new head in a PR
-        comment, run this rule's first three bullets on the new head, and use it as the
-        cleared SHA. Anything more: rule 3, from the top. Merge on GitHub's head; the worker
-        syncs its local stack after the merge, not before.
-     3. **Merge.** `gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge-async -f sha=<cleared-sha>
-        -f merge_method=<method> -f merge_action=direct_merge -F bypass_rules=true`. `sha` does
-        what `--match-head-commit` does, and `bypass_rules` what `--admin` does. On exit 0,
-        read the body's `.status`: `pending` means poll `.details.uuid`; `merged` is done;
-        anything else (`enqueued` included) means stop and hold. On exit 1, a body with
-        `.details.uuid` means a request is already pending: poll it, don't PUT again; any other
-        error, such as 400 "Pull request head branch was modified.", means stop and run the
-        gate again; a 400 because the PR is still a draft holds it instead. Poll with `gh api repos/<owner>/<repo>/pulls/<n>/merge-async/<uuid> --jq
-        '[.status, .details.message // ""] | @tsv'` every 10 s, up to 10 min, until `merged`.
-        `failed` gives the reason. When it says the stack isn't linear (main moved), have the
-        worker run `gh stack rebase` and `gh stack push`, then go back to step 2 for every PR
-        in the stack, bottom included. Any other `failed`, or a poll that runs out, holds the
-        PR for Checkpoint B.
-     4. **Delete the branch.** The API doesn't. If a PR sits above this one, first wait until
-        its `baseRefName` is `main` (every 20 s, up to 5 min; on timeout leave the branch and
-        hold): deleting it earlier moves the rest of the stack onto a new base without
-        rebasing it. Then `gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/<branch>` (a
-        422 "Reference does not exist" means GitHub already deleted it; that's fine). Keep the
-        stack's worktree until its top PR merges; after each merge the worker runs
-        `gh stack sync --prune` and reports the new heads. Start the next PR's step 1 only
-        after that report, and read its `<new-head>` in step 2 after it.
+   - A stack merges whole, in one call on its top PR. `gh pr merge` refuses a PR in a stack;
+     GitHub's async merge API merges the PR it's called on and every open PR below it,
+     atomically: if a rule refuses any of them, none merges. So clear the whole stack first:
+     1. **Clear every PR.** Each PR in the stack passes rule 3 and this rule's bullets above
+        on its current head. Record each PR's cleared SHA and its reviewed base
+        (`git -C <stack-worktree> fetch origin`, then `git -C <stack-worktree> merge-base
+        <base-sha> <head-sha>` from `gh pr view <n> -R <owner>/<repo> --json
+        baseRefOid,headRefOid`) in the run log. A PR held for any reason holds every PR above
+        it; the PRs below it can still merge with a call on the highest cleared one.
+     2. **Check the stack as GitHub sees it.** `gh api 'repos/<owner>/<repo>/stacks?pull_request=<top>'
+        -H 'X-GitHub-Api-Version: 2026-03-10' --jq '.[0].pull_requests[] | [.number, .state,
+        .draft, .head.sha] | @tsv'` lists the stack bottom first. Every PR up to the one you
+        call on must be open, not a draft, and at its cleared SHA; there must be no PR in the
+        list you didn't clear. A moved head (a rebase the orchestrator asked for, or a worker
+        push) gets a range-diff, done by you, not the worker, in the stack's worktree:
+        `git -C <stack-worktree> fetch origin`, then `git -C <stack-worktree> range-diff
+        <reviewed-base>..<cleared-sha> <new-base>..<new-head>`. The same change: record that
+        and the new head in a PR comment, run this rule's first three bullets on the new
+        head, and use it as the cleared SHA. Anything more: rule 3, from the top.
+     3. **Merge.** `gh api -X PUT repos/<owner>/<repo>/pulls/<top>/merge-async
+        -H 'X-GitHub-Api-Version: 2026-03-10' -f sha=<top-cleared-sha> -f merge_method=<method>
+        -f merge_action=direct_merge`, with no `bypass_rules`. `sha` does what
+        `--match-head-commit` does. On exit 0, read the body's `.status`: `pending` means
+        poll `.details.uuid`; `merged` is done; anything else (`enqueued` included) means stop
+        and hold. On exit 1, a body with `.details.uuid` means a request is already pending:
+        poll it, don't PUT again; any other error, such as 400 "Pull request head branch was
+        modified.", means stop and run the gate again; a 400 because a PR is still a draft
+        holds it instead. Poll with `gh api repos/<owner>/<repo>/pulls/<top>/merge-async/<uuid>
+        -H 'X-GitHub-Api-Version: 2026-03-10' --jq '[.status, .details.message // ""] | @tsv'`
+        every 10 s, up to 10 min, until `merged`. `failed` gives the reason. When it says the
+        stack isn't linear (main moved), have the worker run `gh stack rebase` and
+        `gh stack push`, then go back to step 2. Any other `failed`, or a poll that runs out,
+        holds the stack for Checkpoint B.
+     4. **Confirm and clean up.** Step 2's list must now show `merged_at` on every PR you
+        merged. The API doesn't delete branches: delete each merged one with `gh api -X DELETE
+        repos/<owner>/<repo>/git/refs/heads/<branch>` (a 422 "Reference does not exist" means
+        GitHub already deleted it). If part of the stack stays open, first wait until its
+        bottom PR's `baseRefName` is `main` (every 20 s, up to 5 min; on timeout leave the
+        branches and hold): deleting a branch earlier moves the PR above it onto a new base
+        without rebasing it. Then the worker runs `gh stack sync --prune` and reports, and
+        removes the stack's worktree once nothing in it is open.
    - If checks never register or sit queued, retry once, then find out why. An environmental
      cause goes in blockers.md (rule 1); otherwise note it on the PR and move on. A PR that
      can't register checks at all (no workflow's path filter matches) still gets its review,
@@ -144,9 +145,9 @@ asks.
    endpoint is for fork PRs only) and confirms its checks pass (rule 4's check steps) before
    listing it in Checkpoint B; a release whose checks fail goes in Checkpoint B's "Not waiting
    on you" line, with the run.
-   - After the user's yes, merge each with `--admin --match-head-commit <sha listed in Checkpoint B, or
+   - After the user's yes, merge each with `--match-head-commit <sha listed in Checkpoint B, or
      named in chat>`
-     (the yes stands in for the approval; the required-checks step above still applies),
+     (the required-checks step above still applies),
      dependent releases in order (an app that must ship before the server that requires it),
      and watch each deploy or upload with `gh run watch <id> -R <owner>/<repo>`.
 6. **Where code runs.** Builds, test suites, servers and simulators run on echo-turbine (Linux)
@@ -282,8 +283,8 @@ the issue URL (never delete a note), and run without asking again.
   paragraph lists. Items held for the user come first in each report; the orchestrator labels
   them at once (rule 9) before evaluating the rest. Record the workers' host clones (made by the
   run or already there) and checked-out branches in the run log for wrap-up.
-- The orchestrator runs the review (rule 3) and the merge gate (rule 4) for every PR, bottom of
-  the stack first, and hands fix-ups and stack syncs back to the worker that owns the
+- The orchestrator runs the review (rule 3) and the merge gate (rule 4) for every PR, merges
+  each stack whole once all of it is clear, and hands fix-ups and stack syncs back to the worker that owns the
   repo (SendMessage to its agent ID).
 - Keep a run log in the scratchpad: repo, issue, PR, reviewed SHA, reviewed base (stacked PRs), review state, CI state,
   merged, worktree path.

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.11](https://github.com/unstable-studios/claude-plugins/compare/v0.1.10...v0.1.11) (2026-12-09)
+
+
+### Documentation
+
+* base ui-copy and deck-copy on product UI, not marketing ([#50](https://github.com/unstable-studios/claude-plugins/issues/50)) ([1664ecc](https://github.com/unstable-studios/claude-plugins/commit/1664eccfa9c0ce4868e43a83bad9cfcf8d443e12))
+
 ## [0.1.10](https://github.com/unstable-studios/claude-plugins/compare/v0.1.9...v0.1.10) (2026-12-09)
 
 

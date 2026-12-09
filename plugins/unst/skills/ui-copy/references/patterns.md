@@ -5,50 +5,72 @@ doesn't apply.
 
 ## Errors
 
-`Couldn't [action]. [What to do].`
+Title: `Couldn't [verb] [object]`. Body: `[What to do].`
 
-- "Couldn't save the run. Reload to see the latest."
-- "Couldn't reach the server. Your changes are saved here and sync when you're back online."
+- "Couldn't save run" / "Try again."
+- "Couldn't load libraries" / "Check the connection and try again."
+- "Run not found" / button "Back to runs"
 
-With the cause from the system: `Couldn't [action]: [reason]`. Only when the
-reason helps the person act.
+Give the cause only when it helps the person act: "Couldn't upload photo.
+Files must be under 10 MB." Show an error code only if support or the
+person can use it. Put the error next to the thing that failed.
+
+Not: "Error", "Something went wrong", "Failed to…", "Oops", "Sorry",
+"Please try again", "We're having trouble…".
 
 ## Validation
 
-Say what's needed, beside the field: "Use a dot for decimals (0.45)." Not
-"Invalid input".
+Say what's needed, beside the field, as an instruction: "Enter a name",
+"Use a dot for decimals, as in 0.45", "Use at least 8 characters". Not
+"Invalid input", "Field required" or "You forgot to…".
 
 ## Confirmations
 
-`[Verb] "[name]" [and what goes with it] [for whom]? [Can it be undone].`
+Title: `[Verb] “[name]”?`. Body: what goes and what stays, with counts,
+as one line or a short list. Buttons: the verb, and Cancel.
 
-- "Delete "Shop" and its history for everyone in "Makerspace"? This can't be undone."
-- "Leave "Makerspace"? You keep copies of its libraries, without later changes."
+- "Delete “Shop”?" / "212 runs, for all 6 members of “Makerspace”. This
+  can't be undone." / Delete · Cancel
+- "Leave “Makerspace”?" / "3 libraries stay as copies that no longer
+  update." / Leave · Cancel
 
-The button repeats the verb: "Delete library", not "OK". It acts at once,
-so it has no "…". The button that opened the question does: "Delete
-library…".
+Not "Are you sure?", "OK" or "Yes". The confirming button acts at once, so
+it has no "…". The button that opened the dialog does: "Delete library…".
+Skip the dialog for common actions that can be undone; offer Undo instead.
 
 ## Success
 
-Past tense, the outcome, and where it went if that isn't obvious:
-"Saved. Applied to Core One 0.4." Skip it when the change is visible on
-screen.
+A toast of 2–3 words, noun then past participle: "Run saved", "Preset
+copied", "3 filaments deleted". Add Undo for deletions. Skip the toast when
+the change is visible on screen. Never "successfully".
 
 ## Empty states
 
-`No [things] yet.` plus one button that makes the first one.
+Title `No [things] yet`, one button that makes the first one with the same
+noun: "No filaments yet" / "Add filament…". The button opens a form, so it
+ends in "…". Don't add a line saying what appears here. If the first entry
+isn't obvious, show a sample row instead.
 
-## Notices and warnings
+Filtered or searched to nothing: "No matching filaments" and a
+"Clear filters" link, with no create button. Failed to load: it's an error,
+not an empty state.
 
-One sentence on what's true, one on what to do: "This browser can't save
-libraries. Export a zip to keep your work."
+## Status and notices
+
+State first, then the consequence or the action, if there is one:
+
+- "Offline" / "Changes sync when you reconnect."
+- "Read-only"
+- "This browser can't save libraries. Export a zip to keep your work."
 
 ## Limits
 
-`[Who] has reached its limit of [limits]. [How to make room].`
+`[Who] has reached its limit of [limit]. [How to make room].`
+
+"Makerspace has reached its limit of 20 libraries. Delete one to add
+another."
 
 ## Toggles for detail
 
-Summary names what's inside: "What's shared", "How this works", "Options".
-Not "Learn more" or "Details".
+Name what's inside: "What's shared", "How this works", "Options". Not
+"Learn more", "Details" or "Click here".

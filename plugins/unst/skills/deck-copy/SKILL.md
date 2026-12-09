@@ -14,8 +14,11 @@ Generated decks give themselves away with slogans, symmetrical structures and
 importance words standing in for facts. The fix is specifics: numbers, names,
 prices, dates, and what actually happens.
 
-Builds on the `unst:ui-copy` skill (lead with the point, cut, plain words) and the
-catalog of tells at
+Builds on the `unst:ui-copy` skill (lead with the point, cut, plain words),
+the assertion-evidence method (https://www.assertion-evidence.com/), YC's
+Demo Day slide guide
+(https://www.ycombinator.com/library/4T-how-to-design-a-better-pitch-deck)
+and the catalog of tells at
 https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing.
 
 ## Rules
@@ -48,17 +51,26 @@ https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing.
    retrofit shops, RGB Halo Kits among them, sell it pre-wired" beats "a strong installer channel".
    Vague attribution ("experts say", "studies show") gets a name and a link,
    or goes.
-8. **Bullets are fragments, parallel, few.** Three to five per slide, each
-   under about eight words, no trailing periods. No bold lead-in followed by
-   a colon on every bullet.
+8. **Slide text is captions, not talk.** Bullets are fragments, parallel,
+   three to five per slide, each under about eight words, no trailing
+   periods. No bold lead-in followed by a colon on every bullet. Nothing on
+   the slide addresses the audience: no "you", "we", "let's", "imagine",
+   "here's how" or questions. A product deck's hero tagline may use
+   imperatives (`references/product-decks.md`). Explanations and caveats beyond the one that
+   changes the decision go in the notes.
 9. **Numbers carry units and sources.** "$149 proposed", "3.09M paid
    subscribers (Cricut Q4 FY25)". Mark proposals and estimates as such on the
-   slide, once, in the source line.
+   slide, once, in the source line. A comparison names its baseline, and
+   the footnote says how it was measured: "Up to 2× the battery life of
+   v1", footnoted with the test. Apple's product pages footnote their "up to"
+   claims.
 10. **Speaker notes are talk, not a second slide.** Write them the way the
     presenter would say them: full sentences, first person plural is fine,
     the reasoning and caveats the slide left out. No headings or bullets.
-11. **Say what's uncertain once, plainly.** "Prices are proposals, not
-    decisions." Not a hedge on every line, and not "it's worth noting".
+    No signposting or filler: "So,", "Now let's look at", "As you can see",
+    "I'm excited to share".
+11. **Say what's uncertain once, plainly.** "Prices are proposals." Not a
+    hedge on every line, and not "it's worth noting".
 12. **No wrap-up slogans.** The last slide says what happens next and what
     you're asking for, with numbers and dates. No "The future is bright" or
     "Let's build it together".
@@ -84,11 +96,14 @@ a guess), and keep the source.
 
 ## Checking a deck
 
-Read only the headlines in order. Do they make the argument? (A product deck's
+Read only the headlines in order. Do they make the argument? Then the
+glance test: could a stranger, shown one slide, say its point at once? (A product deck's
 first ten slides are checked against `references/product-decks.md` instead.)
 Then, per slide:
 
-- Is the headline a claim with a verb?
+- Is the headline a claim with a verb, two lines at most?
+- Does the slide talk to the audience ("you", "we", "let's", a question)?
+  Move that to the notes.
 - Does any phrase match a tell in `references/tells.md`? Rewrite it.
 - Could a competitor put this sentence on their slide unchanged? Then it says
   nothing. Make it specific.

@@ -18,7 +18,7 @@ timeline choreography, music sync and fleet tools, at $3–6/mo.
 
 | Before                                           | After                                                                                                  |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| Sync is the differentiator.                      | No shipping sealed product we found syncs without a router. WLED has an experimental ESP-NOW sync.     |
+| Sync is the differentiator.                      | No shipping sealed product surveyed syncs without a router. WLED has an experimental ESP-NOW sync.     |
 | Both prove people pay for this shape of product. | Blueghozt sells for $110–130 and SwitchPros for $659, both with free apps.                             |
 
 ## Colon reveal
@@ -41,7 +41,15 @@ hardware, accessories and the app library.
 
 | Before                                       | After                                                                                                                                                                       |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Key points: • Sealed • App-driven • Syncs • $149 | It's a sealed box you set up from your phone, and several of them stay in sync with each other. We've penciled in $149. That's a placeholder, and the next few slides show where it comes from. |
+| Key points: • Sealed • App-driven • Syncs • $149 | It's a sealed box you set up from your phone, and several of them stay in sync with each other. $149 is a placeholder. The comparators on the next slide put the band at $129–179. |
+
+## Slide talks to the room
+
+| Before                                                                 | After                                              |
+| ---------------------------------------------------------------------- | -------------------------------------------------- |
+| You set it up once from your phone, and then it just works!            | Set up from a phone, runs without it               |
+| Let's look at how builders solve this today                            | Builders wire generic controllers and code each effect |
+| We're excited to show you Puck                                         | Puck                                               |
 
 ## Cut too far (and fixed)
 

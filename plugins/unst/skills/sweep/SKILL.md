@@ -77,7 +77,9 @@ asks.
      "Main" ruleset needs a PR but no approval, so the `unst:reviewer` subagent and this gate
      are the review, and a repo's required checks (a "CI gate" ruleset with no bypass) hold
      the merge until they pass. A rule that still refuses the merge holds the PR for
-     Checkpoint B; never bypass it. Every repo-scoped `gh` command (pr, issue,
+     Checkpoint B; never bypass it. In an `unstable-studios` repo `gh` merges as the Claude
+     Sessions app, which has no Workflows permission: merge a PR that changes
+     `.github/workflows/` with the same command prefixed by `CLAUDE_GH_AS=mike`. Every repo-scoped `gh` command (pr, issue,
      run, label) in the run takes `-R`: the orchestrator isn't in any one repo. Then have the worker remove that branch's
      worktree and local branch (`git worktree remove`, `git branch -D`; for a stack, see below). No `--auto`: the gate has already waited, and an armed
      auto-merge would merge later pushes without review.
@@ -206,10 +208,10 @@ asks.
    - Issues only: the tracker queues a run from a comment on an open labeled issue, never on a
      PR. Both kinds for a held PR go on its linked issue (or a new one), and that issue gets the
      label; the PR gets a comment linking to it. A held item with no issue gets one.
-   - Comment once, what the user needs to do or decide, ending with `<!-- claude-code -->`
-     (the marker keeps the tracker from taking it for the user's answer, even on an item that
-     already has the label). For `needs-action`, the comment is a `- [ ]` checklist of exact
-     names and values to set, never secret values. Then `gh issue edit <n> -R <owner>/<repo>
+   - Comment once, what the user needs to do or decide. In an `unstable-studios` repo it posts
+     as the Claude Sessions bot, which the tracker ignores, so it isn't taken for the user's
+     answer even on an item that already has the label. For `needs-action`, the comment is a
+     `- [ ]` checklist of exact names and values to set, never secret values. Then `gh issue edit <n> -R <owner>/<repo>
      --add-label <label>`.
    - A repo without the label gets it first: `gh label create <label> -R <owner>/<repo>
      --color <c> --description "<d>"`. `needs-action`: color `5319E7`, description "Waiting on

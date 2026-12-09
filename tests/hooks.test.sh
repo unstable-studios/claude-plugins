@@ -59,6 +59,38 @@ echo ok" "heredoc body is not a command" silent
 g "$T/main" "cd \$W && git commit -m x" "unresolvable cd is left to auto mode" silent
 git init -q -b main "$T/empty"
 g "$T/empty" "git commit -m init" "first commit of a new repo is silent" silent
+# From review: no crash on bare checkout; checkout of paths or commits doesn't set the branch.
+g "$T/main" "git checkout && git commit -m x" "bare checkout then commit on main asks" ask
+g "$T/main" "git checkout HEAD -- a.txt && git commit -m x" "checkout of a path then commit asks" ask
+g "$T/main" "git checkout src/a.ts && git commit -m x" "checkout of a file then commit asks" ask
+g "$T/feat" "git checkout -t origin/main && git commit -m x" "checkout -t of main asks" ask
+g "$T/main" "git checkout feat/x && git commit -m x" "checkout of an unknown word keeps main" ask
+git -C "$T/main" branch -q feat/real
+g "$T/main" "git checkout feat/real && git commit -m x" "checkout of an existing branch is silent" silent
+g "$T/main" "mkdir -p docs && cd docs && git commit -m x" "cd to a new subfolder still asks" ask
+g "$T/main" "sudo git commit -m x" "sudo git asks" ask
+g "$T/main" "env A=1 git commit -m x" "env git asks" ask
+g "$T/main" "if git push origin main; then echo ok; fi" "if git push asks" ask
+g "$T/main" "timeout 60 git push" "timeout git push asks" ask
+g "$T/main" "/usr/bin/git commit -m x" "git by path asks" ask
+g "$T/main" "git push origin 2>&1 | tail -1" "redirect is not a refspec" ask
+g "$T/main" "git push origin > /tmp/log" "file redirect is not a refspec" ask
+g "$T/main" "git push origin @" "push @ on main asks" ask
+g "$T/feat" "git push --all" "push --all asks" ask
+g "$T/main" 'gh pr create --body "Summary
+cd /tmp
+done" && git push' "multi-line quoted body is not a command" ask
+g "$T/feat" 'git commit -m "fix: x
+git push origin main"' "push in a commit message is not a command" silent
+g "$T/main" "cat <<<foo
+git commit -m x" "here-string is not a heredoc" ask
+g "$T/main" 'echo $((1<<n))
+git push' "arithmetic shift is not a heredoc" ask
+g "$T/feat" "git --git-dir $T/main/.git --work-tree $T/main commit -m x" "--git-dir of a main repo asks" ask
+g "$T/main" "git --work-tree=$T/feat commit -m x" "--work-tree= of a branch checkout is silent" silent
+g "$T/feat" "pushd $T/main && git commit -m x" "pushd to main asks" ask
+g "$T/main" "git push origin \\
+  feat/x" "continued refspec is read" silent
 
 # ---- nudge-speckit ----
 # nudge_ctx: the additionalContext of the one PreToolUse JSON object in OUT (stdout and

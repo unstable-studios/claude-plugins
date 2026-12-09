@@ -78,8 +78,9 @@ asks.
      are the review, and a repo's required checks (a "CI gate" ruleset with no bypass) hold
      the merge until they pass. A rule that still refuses the merge holds the PR for
      Checkpoint B; never bypass it. In an `unstable-studios` repo `gh` merges as the Claude
-     Sessions app, which has no Workflows permission: merge a PR that changes
-     `.github/workflows/` with the same command prefixed by `CLAUDE_GH_AS=mike`. Every repo-scoped `gh` command (pr, issue,
+     Sessions app, which has no Workflows permission: when the PR, or any PR in a stack,
+     changes `.github/workflows/`, prefix the merge (`gh pr merge`, or the stack's
+     `merge-async` call) with `CLAUDE_GH_AS=mike`. Every repo-scoped `gh` command (pr, issue,
      run, label) in the run takes `-R`: the orchestrator isn't in any one repo. Then have the worker remove that branch's
      worktree and local branch (`git worktree remove`, `git branch -D`; for a stack, see below). No `--auto`: the gate has already waited, and an armed
      auto-merge would merge later pushes without review.

@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.10](https://github.com/unstable-studios/claude-plugins/compare/v0.1.9...v0.1.10) (2026-12-09)
+
+
+### Features
+
+* **sweep:** drop the claude-code marker, sessions post as the bot ([#49](https://github.com/unstable-studios/claude-plugins/issues/49)) ([69dc889](https://github.com/unstable-studios/claude-plugins/commit/69dc889edd9c73c32babfec746356c4d2915f3ef))
+
+
+### Bug Fixes
+
+* **ci:** drop the ci concurrency group ([#44](https://github.com/unstable-studios/claude-plugins/issues/44)) ([9fb4bc0](https://github.com/unstable-studios/claude-plugins/commit/9fb4bc0261fbeb91e7e51b87a8d1d12201f40e7d))
+* **hooks:** judge the main guard where each git command runs ([#47](https://github.com/unstable-studios/claude-plugins/issues/47)) ([d240e54](https://github.com/unstable-studios/claude-plugins/commit/d240e54d76aa51cfb6aa8e82fc462ccda4933f29))
+
+
+### Miscellaneous
+
+* **conventions:** keep the skill out of the listing, prefer narrow agents ([#48](https://github.com/unstable-studios/claude-plugins/issues/48)) ([2d2008b](https://github.com/unstable-studios/claude-plugins/commit/2d2008bbf2af272a33bc65034a88bc8f4469cf9c))
+
 ## [0.1.9](https://github.com/unstable-studios/claude-plugins/compare/v0.1.8...v0.1.9) (2026-12-08)
 
 

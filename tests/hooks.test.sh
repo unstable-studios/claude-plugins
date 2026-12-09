@@ -35,6 +35,30 @@ in_dir "$T" hook guard-main-branch.sh "$(cmd 'git commit -m x')"
 check "guard: outside a repo is silent" "$RC:$OUT" "0:"
 in_dir "$T/main" hook guard-main-branch.sh 'not json'
 check "guard: bad input exits 0" "$RC" 0
+# Judged where each git command runs, not where the session is.
+decision() { [ -z "$OUT" ] && echo silent || jq -r '.hookSpecificOutput.permissionDecision' <<<"$OUT"; }
+g() { in_dir "$1" hook guard-main-branch.sh "$(cmd "$2")"; check "guard: $3" "$RC:$(decision)" "0:$4"; }
+g "$T/main" "cd $T/feat && git commit -m x" "cd to a branch checkout is silent" silent
+g "$T/feat" "cd $T/main && git commit -m x" "cd to a main checkout asks" ask
+g "$T/main" "git -C $T/feat push" "-C a branch checkout is silent" silent
+g "$T/feat" "git -C $T/main commit -m x" "-C a main checkout asks" ask
+g "$T/main" "git checkout -q -b fix/y && git commit -m x" "new branch earlier in the command is silent" silent
+g "$T/feat" "git switch main && git commit -m x" "switch to main earlier in the command asks" ask
+g "$T/main" "git push -q -u origin feat/x" "push of a named branch is silent" silent
+g "$T/main" "git push origin HEAD:refs/heads/feat/x" "push HEAD to a branch is silent" silent
+g "$T/feat" "git push origin feat/x:main" "push to main by refspec asks" ask
+g "$T/main" "git push origin HEAD" "push HEAD on main asks" ask
+g "$T/main" "git push origin --delete fix/old" "deleting a branch is silent" silent
+g "$T/main" "git push origin --delete main" "deleting main asks" ask
+g "$T/main" "for b in a c; do git push -q origin --delete \$b; done" "loop of branch deletes is silent" silent
+g "$T/main" 'gh pr create --body "then git push and git commit"' "quoted text is not a command" silent
+g "$T/main" "cat > /tmp/b.md <<'EOF'
+run git push
+EOF
+echo ok" "heredoc body is not a command" silent
+g "$T/main" "cd \$W && git commit -m x" "unresolvable cd is left to auto mode" silent
+git init -q -b main "$T/empty"
+g "$T/empty" "git commit -m init" "first commit of a new repo is silent" silent
 
 # ---- nudge-speckit ----
 # nudge_ctx: the additionalContext of the one PreToolUse JSON object in OUT (stdout and

@@ -1,19 +1,38 @@
 # Before and after
 
-Real rewrites, grouped by what was wrong. From spoolbook (filament
+Rewrites grouped by what was wrong. Most come from spoolbook (filament
 profiles for PrusaSlicer), where the guide started.
+
+## A sentence where the surface wants a fragment
+
+| Before                                                    | After                                  |
+| --------------------------------------------------------- | -------------------------------------- |
+| Your run has been saved successfully!                     | Run saved                              |
+| You don't have any filaments yet. Why not add one?        | No filaments yet · Add filament        |
+| Add a new printer                                         | Add printer                            |
+| Your libraries                                            | Libraries                              |
+| Click here to learn more about sharing                    | How sharing works                      |
+
+## Talks to the person, or speaks as "we"
+
+| Before                                                                                  | After                                                         |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Oops! We're having trouble loading your runs. Please try again.                         | Couldn't load runs · Try again                                |
+| Couldn't reach the server. Your changes are saved here and sync when you're back online. | Offline · Changes are saved on this device.                   |
+| Are you sure you want to delete this library? · OK                                      | Delete "Shop"? · This can't be undone. · Delete               |
+| You entered an invalid diameter.                                                        | Enter a diameter between 1.5 and 3.0 mm.                      |
 
 ## Explains the mechanism
 
-| Before                                                                                                                                                                                | After                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Before                                                                                                                                                                                | After                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | Each preset carries its Prusa parent's full settings, taken from Prusa Research's system profiles: the ones your PrusaSlicer version installs, from the preset repository PrusaSlicer itself uses. | Presets are built on Prusa's system profiles for this PrusaSlicer version. |
 
 ## Narrates, and chains clauses
 
-| Before                                                                                                                                                                                                | After                                                                                                     |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Someone shared this filament's profiles with you. Download the PrusaSlicer presets below, or copy it into your own libraries to calibrate on from there; your copy is yours, and later changes here don't reach it. | Read-only. Download the presets, or copy it to your libraries to calibrate it. Later changes here won't affect your copy. |
+| Before                                                                                                                                                                                                | After                                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Someone shared this filament's profiles with you. Download the PrusaSlicer presets below, or copy it into your own libraries to calibrate on from there; your copy is yours, and later changes here don't reach it. | Read-only · Download presets · Copy to library… (The copy stops updating; say so in the copy dialog.) |
 
 ## Hedges and justifies
 
@@ -25,18 +44,12 @@ profiles for PrusaSlicer), where the guide started.
 
 | Before                                                                                                                                                                                                                                         | After                                                                                                                         |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Anyone with a link sees this library, or one filament's profiles, as it is in the cloud now, and can download the presets… No account needed. That includes run notes and spool details; photos and data sheets only if you include them. … | Anyone with a link can view this library or filament and download its presets. No account needed. (The rest goes behind a "What's shared" toggle.) |
-
-## Paragraph where a sentence will do
-
-| Before                                                                                                                                  | After                                                              |
-| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| This browser isn't letting spoolbook save, so libraries last only until you close or reload the page. Export a zip to keep your work. | This browser can't save libraries. Export a zip to keep your work. |
+| Anyone with a link sees this library, or one filament's profiles, as it is in the cloud now, and can download the presets… No account needed. That includes run notes and spool details; photos and data sheets only if you include them. … | Anyone with the link can view and download presets. No account needed. (The rest goes behind a "What's shared" toggle.) |
 
 ## Cut too far (and fixed)
 
-| Too short                                      | Right                                                                     |
-| ---------------------------------------------- | ------------------------------------------------------------------------- |
-| You left the team that had "Shop".             | You no longer have access to the team that had "Shop". (Owners can remove members.) |
-| Deleting can't be undone.                      | Deleting can't be undone. A team library is deleted for every member.     |
-| Results recorded now may be off.               | Results recorded now may be inaccurate.                                   |
+| Too short                          | Right                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------- |
+| You left the team that had "Shop". | You no longer have access to the team that had "Shop". (Owners can remove members.) |
+| Deleting can't be undone.          | Deleting can't be undone. A team library is deleted for every member.     |
+| Results recorded now may be off.   | Results recorded now may be inaccurate.                                   |

@@ -13,6 +13,23 @@ profiles for PrusaSlicer), where the guide started.
 | Your libraries                                            | Libraries                              |
 | Click here to learn more about sharing                    | How sharing works                      |
 
+## Tells what it does instead of showing
+
+| Before | After |
+| ------ | ----- |
+| Its calibrated values are copied as a starting point. Calibrate to replace them. | Each copied value shows a "Copied" tag until a run replaces it. *Note: no sentence; the fields show it.* |
+| One zip with a folder per library, including photos and data sheets. Each folder imports on its own. | Export dialog: the libraries, each with a checkbox and its size · "Include photos and data sheets" · Export zip |
+| Get a daily digest of what needs attention. | Daily digest · Email at 8:00 · Preview |
+| Deletes your cloud libraries and their history, then signs you out. Copies on your devices stay as local libraries. Your sign-in is kept for other Unstable Studios apps. Sign in again to start over. | Delete account? · Deleted: 4 cloud libraries and their history · Kept: copies on this device, your Unstable Studios sign-in · Delete account |
+
+## Truncates
+
+| Before | After |
+| ------ | ----- |
+| Tabs "Calibration runs" and "Calibration notes", cut to "Calibration…" on a phone | Runs · Notes |
+| Button "Download PrusaSlicer presets", cut to "Download Prusa…" | Download presets |
+| Toast "Your changes to the library have been saved", cut off | Library saved |
+
 ## Talks to the person, or speaks as "we"
 
 | Before                                                                                  | After                                                         |

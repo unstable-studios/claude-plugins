@@ -45,22 +45,25 @@ what needs attention."
   example value.
 - A confirmation lists what goes and what stays, with numbers.
 - Say the state, don't narrate it: "Read-only", not "Someone shared this
-  with you".
-- No mechanism or justification. How and why go in help or behind a
-  toggle.
-- Write a sentence only for what can't be shown: it can't be undone, or it
+  with you". "Offline", not "It looks like you've lost your connection".
+- No mechanism or justification. How and why go behind a toggle or in
+  the docs.
+- Write a sentence only for what can't be shown: what to do next, a
+  consequence the person can't see yet, or that it can't be undone or
   affects other people. State it plainly, without hedging.
 
 ## Fit the space
 
-Check every string at its narrowest width: buttons, tabs, navigation, list
-rows, table headers, cards, menus, toasts, select options, phone screens.
+Check every string at 320 CSS px wide (or the smallest supported iPhone):
+buttons, tabs, navigation, list rows, table headers, cards, menus, toasts,
+select options. Resize or screenshot at that width.
 
 - Text the app writes never truncates. If it doesn't fit, shorten it.
-- Put the word that tells items apart first, so a cut-off name still
-  differs: "Runs", "Notes", not "Calibration runs", "Calibration notes".
+- Drop or move a shared word so the word that tells items apart comes
+  first: "Runs", "Notes", not "Calibration runs", "Calibration notes".
 - Text people enter (names, notes) may truncate, with the full text on
-  hover or in the detail view.
+  hover or in the detail view. In a mixed string, only the entered part
+  truncates: "Delete “Makerspace sha…”?" keeps "Delete" and "?".
 - Never truncate an error, a warning, a count or a price.
 
 ## Rules
@@ -85,8 +88,9 @@ rows, table headers, cards, menus, toasts, select options, phone screens.
    unless the person can act on the code. If the cause is unknown, don't
    guess: "Couldn't save run. Try again."
 6. **Confirmations ask with the verb and the object.** "Delete “Shop”?",
-   not "Are you sure?". The body states the consequence once, the buttons
-   repeat the verb: Delete / Cancel. Don't confirm common actions that can
+   not "Are you sure?". The body shows what goes and what stays, with
+   counts, as a short list or one line. The buttons repeat the verb:
+   Delete / Cancel. Don't confirm common actions that can
    be undone.
 7. **No edge cases up front.** Cover the common case. Exceptions go where
    they happen: an error, or a notice on the affected item.

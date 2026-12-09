@@ -26,13 +26,13 @@ Say what's needed, beside the field, as an instruction: "Enter a name",
 
 ## Confirmations
 
-Title: `[Verb] “[name]”?`. Body: the consequence, once. Buttons: the verb,
-and Cancel.
+Title: `[Verb] “[name]”?`. Body: what goes and what stays, with counts,
+as one line or a short list. Buttons: the verb, and Cancel.
 
-- "Delete “Shop”?" / "Its history is deleted for everyone in
-  “Makerspace”. This can't be undone." / Delete · Cancel
-- "Leave “Makerspace”?" / "Its libraries stay as copies and stop
-  updating." / Leave · Cancel
+- "Delete “Shop”?" / "212 runs, for all 6 members of “Makerspace”. This
+  can't be undone." / Delete · Cancel
+- "Leave “Makerspace”?" / "3 libraries stay as copies that no longer
+  update." / Leave · Cancel
 
 Not "Are you sure?", "OK" or "Yes". The confirming button acts at once, so
 it has no "…". The button that opened the dialog does: "Delete library…".
@@ -48,8 +48,8 @@ the change is visible on screen. Never "successfully".
 
 Title `No [things] yet`, one button that makes the first one with the same
 noun: "No filaments yet" / "Add filament…". The button opens a form, so it
-ends in "…". An optional line under the title says what appears here:
-"Calibration runs appear here."
+ends in "…". Don't add a line saying what appears here. If the first entry
+isn't obvious, show a sample row instead.
 
 Filtered or searched to nothing: "No matching filaments" and a
 "Clear filters" link, with no create button. Failed to load: it's an error,

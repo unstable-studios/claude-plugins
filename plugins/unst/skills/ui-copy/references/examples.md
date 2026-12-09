@@ -17,10 +17,10 @@ profiles for PrusaSlicer), where the guide started.
 
 | Before | After |
 | ------ | ----- |
-| Its calibrated values are copied as a starting point. Calibrate to replace them. | Each copied value shows a "Copied" tag until a run replaces it. *Note: no sentence; the fields show it.* |
+| Its calibrated values are copied as a starting point. Calibrate to replace them. | Copied *Note: a tag on each copied value, removed when a run replaces it. No sentence.* |
 | One zip with a folder per library, including photos and data sheets. Each folder imports on its own. | Export dialog: the libraries, each with a checkbox and its size · "Include photos and data sheets" · Export zip |
 | Get a daily digest of what needs attention. | Daily digest · Email at 8:00 · Preview |
-| Deletes your cloud libraries and their history, then signs you out. Copies on your devices stay as local libraries. Your sign-in is kept for other Unstable Studios apps. Sign in again to start over. | Delete account? · Deleted: 4 cloud libraries and their history · Kept: copies on this device, your Unstable Studios sign-in · Delete account |
+| Deletes your cloud libraries and their history, then signs you out. Copies on your devices stay as local libraries. Your sign-in is kept for other Unstable Studios apps. Sign in again to start over. | Delete account? · Will be deleted: 4 cloud libraries and their history · Stays: copies on your devices, your Unstable Studios sign-in · You'll be signed out. · Delete account *Note: "Will be deleted" and "Stays" are list headings.* |
 
 ## Truncates
 
@@ -28,7 +28,7 @@ profiles for PrusaSlicer), where the guide started.
 | ------ | ----- |
 | Tabs "Calibration runs" and "Calibration notes", cut to "Calibration…" on a phone | Runs · Notes |
 | Button "Download PrusaSlicer presets", cut to "Download Prusa…" | Download presets |
-| Toast "Your changes to the library have been saved", cut off | Library saved |
+| Menu item "Duplicate this calibration run", cut to "Duplicate this cal…" | Duplicate run |
 
 ## Talks to the person, or speaks as "we"
 
@@ -43,7 +43,7 @@ profiles for PrusaSlicer), where the guide started.
 
 | Before                                                                                                                                                                                | After                                                                      |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Each preset carries its Prusa parent's full settings, taken from Prusa Research's system profiles: the ones your PrusaSlicer version installs, from the preset repository PrusaSlicer itself uses. | Presets are built on Prusa's system profiles for this PrusaSlicer version. |
+| Each preset carries its Prusa parent's full settings, taken from Prusa Research's system profiles: the ones your PrusaSlicer version installs, from the preset repository PrusaSlicer itself uses. | Base: Prusa system profiles, PrusaSlicer ⟨version⟩ *Note: shown as a value.* |
 
 ## Narrates, and chains clauses
 

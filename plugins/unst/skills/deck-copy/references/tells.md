@@ -19,6 +19,20 @@ decks.
 | Summary slide restating every slide    | "In summary: …"                                 | Cut it. End on the ask                                    |
 | Outline conclusion                     | "Challenges and opportunities ahead"            | Name the risks and what you'll do about each              |
 
+## Talking to the room
+
+Slide text that speaks to the audience reads as a script. The spoken
+version goes in the notes; the slide keeps the fact.
+
+| Tell                         | Example                                   | Instead                                       |
+| ---------------------------- | ----------------------------------------- | --------------------------------------------- |
+| Addresses the audience       | "You'll never lose a show again."         | "Shows back up to the cloud on save"          |
+| Speaks as "we" on the slide  | "We built a better controller."           | "Drives 3 pixel chains and 4 loads"           |
+| Invitation or set-up         | "Let's take a look at the numbers."       | The number, as the headline                   |
+| "Imagine…" opener            | "Imagine a costume that lights itself."   | What it does, plainly                         |
+| Rhetorical question body     | "So what does this mean for builders?"    | The answer                                    |
+| Signposting in notes         | "So, as you can see on this slide, …"     | Start with the point                          |
+
 ## Words and phrases
 
 Cut these or replace them with the fact they stand in for.
@@ -32,7 +46,8 @@ Cut these or replace them with the fact they stand in for.
 - **Fog verbs:** leverage, empower, enable, facilitate, foster, drive
   (meaning "cause"), deliver (meaning "provide"), serve as, showcase.
 - **Filler:** delve, navigate, journey, tapestry, realm, at its core,
-  in today's world, it's worth noting, simply put, the reality is.
+  in today's world, it's worth noting, simply put, the reality is,
+  here's the thing, let's dive in, excited to share.
 - **Vague attribution:** experts agree, studies show, many believe,
   industry leaders.
 

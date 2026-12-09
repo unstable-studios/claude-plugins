@@ -41,7 +41,15 @@ hardware, accessories and the app library.
 
 | Before                                       | After                                                                                                                                                                       |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Key points: • Sealed • App-driven • Syncs • $149 | It's a sealed box you set up from your phone, and several of them stay in sync with each other. We've penciled in $149. That's a placeholder, and the next few slides show where it comes from. |
+| Key points: • Sealed • App-driven • Syncs • $149 | It's a sealed box you set up from your phone, and several of them stay in sync with each other. $149 is a placeholder. The comparators on the next slide put the band at $129–179. |
+
+## Slide talks to the room
+
+| Before                                                                 | After                                              |
+| ---------------------------------------------------------------------- | -------------------------------------------------- |
+| You set it up once from your phone, and then it just works!            | Set up from a phone, runs without it               |
+| Let's look at how builders solve this today                            | Builders wire generic controllers and code each effect |
+| We're excited to show you Puck                                         | Puck                                               |
 
 ## Cut too far (and fixed)
 

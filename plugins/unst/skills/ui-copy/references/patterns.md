@@ -9,7 +9,7 @@ Title: `Couldn't [verb] [object]`. Body: `[What to do].`
 
 - "Couldn't save run" / "Try again."
 - "Couldn't load libraries" / "Check the connection and try again."
-- "Run not found" / "It may have been deleted."
+- "Run not found" / button "Back to runs"
 
 Give the cause only when it helps the person act: "Couldn't upload photo.
 Files must be under 10 MB." Show an error code only if support or the
@@ -21,17 +21,17 @@ Not: "Error", "Something went wrong", "Failed to…", "Oops", "Sorry",
 ## Validation
 
 Say what's needed, beside the field, as an instruction: "Enter a name",
-"Use a dot for decimals (0.45)", "Use at least 8 characters". Not "Invalid
-input", "Field required" or "You forgot to…".
+"Use a dot for decimals, as in 0.45", "Use at least 8 characters". Not
+"Invalid input", "Field required" or "You forgot to…".
 
 ## Confirmations
 
-Title: `[Verb] "[name]"?`. Body: the consequence, once. Buttons: the verb,
+Title: `[Verb] “[name]”?`. Body: the consequence, once. Buttons: the verb,
 and Cancel.
 
-- "Delete "Shop"?" / "Its history is deleted for everyone in
-  "Makerspace". This can't be undone." / Delete · Cancel
-- "Leave "Makerspace"?" / "Its libraries stay as copies and stop
+- "Delete “Shop”?" / "Its history is deleted for everyone in
+  “Makerspace”. This can't be undone." / Delete · Cancel
+- "Leave “Makerspace”?" / "Its libraries stay as copies and stop
   updating." / Leave · Cancel
 
 Not "Are you sure?", "OK" or "Yes". The confirming button acts at once, so
@@ -40,17 +40,18 @@ Skip the dialog for common actions that can be undone; offer Undo instead.
 
 ## Success
 
-A toast of 2–4 words, noun then past participle: "Run saved", "Preset
+A toast of 2–3 words, noun then past participle: "Run saved", "Preset
 copied", "3 filaments deleted". Add Undo for deletions. Skip the toast when
 the change is visible on screen. Never "successfully".
 
 ## Empty states
 
 Title `No [things] yet`, one button that makes the first one with the same
-noun: "No filaments yet" / "Add filament". An optional line under the title
-says what appears here: "Calibration runs appear here."
+noun: "No filaments yet" / "Add filament…". The button opens a form, so it
+ends in "…". An optional line under the title says what appears here:
+"Calibration runs appear here."
 
-Filtered or searched to nothing: "No filaments match these filters" and a
+Filtered or searched to nothing: "No matching filaments" and a
 "Clear filters" link, with no create button. Failed to load: it's an error,
 not an empty state.
 
@@ -58,7 +59,7 @@ not an empty state.
 
 State first, then the consequence or the action, if there is one:
 
-- "Offline" / "Changes are saved on this device."
+- "Offline" / "Changes sync when you reconnect."
 - "Read-only"
 - "This browser can't save libraries. Export a zip to keep your work."
 

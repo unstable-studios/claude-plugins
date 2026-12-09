@@ -22,7 +22,8 @@ decks.
 ## Talking to the room
 
 Slide text that speaks to the audience reads as a script. The spoken
-version goes in the notes; the slide keeps the fact.
+version goes in the notes, and the slide keeps the fact. Notes that
+signpost read as filler.
 
 | Tell                         | Example                                   | Instead                                       |
 | ---------------------------- | ----------------------------------------- | --------------------------------------------- |

@@ -8,8 +8,8 @@ profiles for PrusaSlicer), where the guide started.
 | Before                                                    | After                                  |
 | --------------------------------------------------------- | -------------------------------------- |
 | Your run has been saved successfully!                     | Run saved                              |
-| You don't have any filaments yet. Why not add one?        | No filaments yet · Add filament        |
-| Add a new printer                                         | Add printer                            |
+| You don't have any filaments yet. Why not add one?        | No filaments yet · Add filament…       |
+| Add a new printer…                                        | Add printer…                           |
 | Your libraries                                            | Libraries                              |
 | Click here to learn more about sharing                    | How sharing works                      |
 
@@ -18,8 +18,8 @@ profiles for PrusaSlicer), where the guide started.
 | Before                                                                                  | After                                                         |
 | --------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | Oops! We're having trouble loading your runs. Please try again.                         | Couldn't load runs · Try again                                |
-| Couldn't reach the server. Your changes are saved here and sync when you're back online. | Offline · Changes are saved on this device.                   |
-| Are you sure you want to delete this library? · OK                                      | Delete "Shop"? · This can't be undone. · Delete               |
+| Couldn't reach the server. Your changes are saved here and sync when you're back online. | Offline · Changes sync when you reconnect.                    |
+| Are you sure you want to delete this library? · OK                                      | Delete “Shop”? · This can't be undone. · Delete               |
 | You entered an invalid diameter.                                                        | Enter a diameter between 1.5 and 3.0 mm.                      |
 
 ## Explains the mechanism
@@ -32,9 +32,9 @@ profiles for PrusaSlicer), where the guide started.
 
 | Before                                                                                                                                                                                                | After                                                                                         |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Someone shared this filament's profiles with you. Download the PrusaSlicer presets below, or copy it into your own libraries to calibrate on from there; your copy is yours, and later changes here don't reach it. | Read-only · Download presets · Copy to library… (The copy stops updating; say so in the copy dialog.) |
+| Someone shared this filament's profiles with you. Download the PrusaSlicer presets below, or copy it into your own libraries to calibrate on from there; your copy is yours, and later changes here don't reach it. | Read-only · Download presets · Copy to library… *Note: the copy dialog says the copy stops updating.* |
 
-## Hedges and justifies
+## Justifies
 
 | Before                                                                                                                                                | After                                                                 |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -44,12 +44,12 @@ profiles for PrusaSlicer), where the guide started.
 
 | Before                                                                                                                                                                                                                                         | After                                                                                                                         |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Anyone with a link sees this library, or one filament's profiles, as it is in the cloud now, and can download the presets… No account needed. That includes run notes and spool details; photos and data sheets only if you include them. … | Anyone with the link can view and download presets. No account needed. (The rest goes behind a "What's shared" toggle.) |
+| Anyone with a link sees this library, or one filament's profiles, as it is in the cloud now, and can download the presets… No account needed. That includes run notes and spool details; photos and data sheets only if you include them. … | Anyone with the link can view and download presets. No account needed. *Note: the rest goes behind a "What's shared" toggle.* |
 
 ## Cut too far (and fixed)
 
 | Too short                          | Right                                                                     |
 | ---------------------------------- | ------------------------------------------------------------------------- |
-| You left the team that had "Shop". | You no longer have access to the team that had "Shop". (Owners can remove members.) |
+| You left the team that had "Shop". | You no longer have access to the team that had “Shop”. *Note: owners can remove members, so "left" may be false.* |
 | Deleting can't be undone.          | Deleting can't be undone. A team library is deleted for every member.     |
 | Results recorded now may be off.   | Results recorded now may be inaccurate.                                   |

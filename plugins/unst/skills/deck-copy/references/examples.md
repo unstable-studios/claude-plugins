@@ -18,7 +18,7 @@ timeline choreography, music sync and fleet tools, at $3–6/mo.
 
 | Before                                           | After                                                                                                  |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| Sync is the differentiator.                      | No shipping sealed product we found syncs without a router. WLED has an experimental ESP-NOW sync.     |
+| Sync is the differentiator.                      | No shipping sealed product surveyed syncs without a router. WLED has an experimental ESP-NOW sync.     |
 | Both prove people pay for this shape of product. | Blueghozt sells for $110–130 and SwitchPros for $659, both with free apps.                             |
 
 ## Colon reveal

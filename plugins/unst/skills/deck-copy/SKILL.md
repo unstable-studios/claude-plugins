@@ -55,14 +55,15 @@ https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing.
    three to five per slide, each under about eight words, no trailing
    periods. No bold lead-in followed by a colon on every bullet. Nothing on
    the slide addresses the audience: no "you", "we", "let's", "imagine",
-   "here's how" or questions. Explanations and caveats beyond the one that
+   "here's how" or questions. A product deck's hero tagline may use
+   imperatives (`references/product-decks.md`). Explanations and caveats beyond the one that
    changes the decision go in the notes.
 9. **Numbers carry units and sources.** "$149 proposed", "3.09M paid
    subscribers (Cricut Q4 FY25)". Mark proposals and estimates as such on the
    slide, once, in the source line. A comparison names its baseline, and
    the footnote says how it was measured: "Up to 2× the battery life of
-   v1", footnoted with the test. Apple's product pages do this for every
-   "up to" claim.
+   v1", footnoted with the test. Apple's product pages footnote their "up to"
+   claims.
 10. **Speaker notes are talk, not a second slide.** Write them the way the
     presenter would say them: full sentences, first person plural is fine,
     the reasoning and caveats the slide left out. No headings or bullets.

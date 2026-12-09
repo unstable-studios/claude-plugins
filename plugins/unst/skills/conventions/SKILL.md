@@ -12,7 +12,7 @@ These apply in every project. A project's own CLAUDE.md takes precedence.
 ## Writing
 
 - US English everywhere: license, color, behavior, meter.
-- User-facing text (labels, help, errors, confirmations) follows the `unst:ui-copy` skill: verbs on buttons, nouns on labels, errors that say what happened and what to do; no chat, "we", "please" or commentary.
+- User-facing text (labels, help, errors, confirmations) follows the `unst:ui-copy` skill: verbs on buttons, nouns on labels, errors that say what happened and what to do; no "we", "please" or commentary.
 - Slide decks follow the `unst:deck-copy` skill: headlines are claims, facts instead of adjectives, no slogan formulas.
 - Deliver files, not Claude Docs: xlsx or csv for anything with numbers, Markdown in the repo for designs.
 

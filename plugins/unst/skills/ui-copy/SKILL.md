@@ -19,13 +19,14 @@ Most chatty copy is a sentence where the surface wants a fragment.
 
 | Surface                          | Form                           | Length            | Example                          |
 | -------------------------------- | ------------------------------ | ----------------- | -------------------------------- |
-| Button, menu item, link          | Verb + noun, no article        | 1–3 words         | Add printer, Refund payment      |
+| Button, menu item, link          | Verb + noun, no article        | 1–3 words         | Save changes, Duplicate invoice  |
 | Label, heading, tab, column      | Noun phrase                    | 1–4 words         | Share links, Favorites           |
-| Toast, status                    | Noun + past participle         | 2–4 words         | Run saved, Library deleted       |
+| Toast                            | Noun + past participle         | 2–3 words         | Run saved, Library deleted       |
+| Status                           | State word                     | 1–2 words         | Offline, Read-only               |
 | Error or alert title             | What happened, specific        | 3–6 words         | Couldn't save run                |
 | Error, notice or dialog body     | Full sentences                 | 1–2 sentences     | Check the connection and try again. |
-| Empty-state title                | What's missing                 | 2–4 words         | No filaments yet                 |
-| Help under a field or heading    | One sentence                   | Under ~14 words   | Use a dot for decimals (0.45).   |
+| Empty-state title                | What's missing                 | 2–5 words         | No filaments yet                 |
+| Help under a field or heading    | One sentence                   | Under ~14 words   | Use a dot for decimals, as in 0.45. |
 
 ## Rules
 
@@ -48,15 +49,16 @@ Most chatty copy is a sentence where the surface wants a fragment.
    entered an invalid…"), no "Error:", "Failed to", "invalid" or raw codes
    unless the person can act on the code. If the cause is unknown, don't
    guess: "Couldn't save run. Try again."
-6. **Confirmations ask with the verb and the object.** "Delete "Shop"?",
+6. **Confirmations ask with the verb and the object.** "Delete “Shop”?",
    not "Are you sure?". The body states the consequence once, the buttons
    repeat the verb: Delete / Cancel. Don't confirm common actions that can
    be undone.
 7. **Say the state, don't narrate it.** "Read-only", not "Someone shared
    this with you". "Offline", not "It looks like you've lost your
    connection".
-8. **No mechanism.** Say what the person gets or must do, not how the
-   system works. How and why go in help or behind a toggle.
+8. **No mechanism, no justifying.** Say what the person gets or must do,
+   not how the system works or why. State a consequence plainly, without
+   hedging around it. How and why go in help or behind a toggle.
 9. **No edge cases up front.** Cover the common case. Exceptions go where
    they happen: an error, or a notice on the affected item.
 10. **One idea per sentence.** No semicolons, colon chains or
@@ -72,10 +74,8 @@ Most chatty copy is a sentence where the surface wants a fragment.
     labels, headings and toasts have no period. Full sentences in bodies
     and help do.
 14. **Apple platforms follow the HIG where it differs.** Title case for
-    button titles and for alert titles that are fragments; "New note" has
-    no "…" and "Settings…" has one
-    (https://developer.apple.com/design/human-interface-guidelines/alerts,
-    https://developer.apple.com/design/human-interface-guidelines/menus#Labels).
+    button titles, menu items and fragment alert titles. "New Note" has no
+    "…" and "Settings…" has one.
 15. **Cut, then cut again.** Remove every word that doesn't change what
     the reader does next.
 
@@ -98,10 +98,9 @@ removed them.
 For each string:
 
 - Is it longer than its surface allows (table above)?
-- Does a control, toast or title contain "you", "your", "we", "a" or "the"?
-  Drop it.
-- Any "please", "sorry", "successfully", "!", "Are you sure", "OK"?
+- Does it break rules 2–4 (articles, pronouns, niceties)?
 - Does a sentence explain the system, narrate, or hedge? Cut or move it.
+- Does a button open a form or confirmation? It ends in "…".
 - Is it still true in every case the code allows?
 
 ## References

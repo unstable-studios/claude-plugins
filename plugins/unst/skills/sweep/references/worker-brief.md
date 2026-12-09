@@ -93,10 +93,10 @@ the top PR merges; prune merged branches with `gh stack sync --prune`.
 
 Rules:
 - Never merge, approve, re-run or edit release-please PRs.
-- Every comment you post or edit ends with a line `<!-- claude-code -->` (the issue comments
-  in steps 1 and 6 included): `gh` posts as Mike, and the org tracker would otherwise take a
-  comment on a `needs-input` or `needs-action` issue for his answer and start a Claude run. Never add the
-  `claude` label.
+- Never add the `claude` label. In an `unstable-studios` repo `gh` posts as the Claude
+  Sessions bot, which the org tracker ignores. If `gh` refuses a write because it has no app
+  token, stop and report it; don't force it with `CLAUDE_GH_AS=mike`: as Mike, a comment on a
+  `needs-input` or `needs-action` issue reads as his answer and starts a Claude run.
 - No production deploys, infra applies, account changes, purchases or messages to people. Hold
   them and report back.
 - Never reboot a host or run anything that unloads a kernel driver (`modprobe -r`, or a

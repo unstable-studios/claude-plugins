@@ -1,7 +1,8 @@
 ---
 name: conventions
-description: Unstable Studios working conventions (US English, UI and deck copy, deliverable formats, live docs, no backwards compatibility, doc updates, remote hosts, warnings, issues, priority labels and items waiting on Mike, branches, commits and PRs). The unst plugin's SessionStart hook adds them to every session; read this if they're missing from context.
+description: Unstable Studios working conventions (US English, UI and deck copy, deliverable formats, live docs, no backwards compatibility, doc updates, remote hosts, warnings, issues, priority labels and items waiting on Mike, branches, commits and PRs). The unst plugin's SessionStart and SubagentStart hooks add them to every session and subagent, so the skill stays out of the skill listing.
 user-invocable: false
+disable-model-invocation: true
 ---
 
 # Unstable Studios conventions
@@ -22,6 +23,8 @@ These apply in every project. A project's own CLAUDE.md takes precedence.
 - Fix build, lint and runtime warnings when they appear, including major-version bumps for deprecations.
 - Update every doc that mentions a changed thing (README, CLAUDE.md, runbooks) in the same change; skip docs for self-explanatory code.
 - Remote hosts: reuse one SSH connection (ControlMaster) and poll no faster than every 15–20 s; some hosts rate-limit port 22.
+- Call studio skills and agents by their `unst:` names (`unst:pr`, `unst:ui-copy`, `unst:reviewer`); a bare name can miss.
+- Give a subagent the narrowest agent that can do the job: an `unst:` agent (it starts with only its own tools, about 10k tokens) over `general-purpose` or `Explore` (they start with every tool and MCP server, 70k-90k). Use `general-purpose` for work that needs MCP tools or writes across the repo.
 - Plan multi-step work as GitHub issues (one per step, a milestone per phase); PRs say `Closes #N`.
 - Give each issue you file in an `unstable-studios` repo one priority label (`priority: urgent`, `high`, `medium` or `low`); the org board's Priority field follows it. Not in repos with the `client-work` topic or outside the org, and skip it if the repo doesn't have the labels yet.
 - Anything that waits on Mike in an `unstable-studios` repo without the `client-work` topic gets, as soon as it's known, a label and one comment (on the issue; for a PR, its linked issue) saying exactly what to do, ending with the `<!-- claude-code -->` marker line: `needs-action` for what he does outside GitHub (a `- [ ]` checklist of exact names and values, never secret values), `needs-input` for what he answers or decides. Push-notify only when it blocks the session's own work. A session that settles one itself removes the label. Missing label: create `needs-action` (color `5319E7`, description "Waiting on Mike to do something outside GitHub"), `needs-input` with echo-core's color and description. Unless your brief hands this to an orchestrator, which then does all of it.

@@ -63,9 +63,9 @@ watch the first run.
   that starts with `DEV-` isn't a release. Neither is a board whose silkscreen
   says `-dev`, or a file exported from KiCad's window, which has no version.
 
-Mike orders the boards. Give him the link to the release and what to check in
-OSH Park's preview before he pays: every copper layer, inner ones included, the
-cutouts and slots, the size, and the version on the silkscreen.
+Before a board is ordered, give Mike the link to the release and what to check
+in OSH Park's preview: every copper layer, inner ones included, the cutouts and
+slots, the size, and the version on the silkscreen.
 
 `hardware/fab/README.md`, "Files for OSH Park", has the file list and what `fab`
 refuses

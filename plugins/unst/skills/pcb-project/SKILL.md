@@ -43,9 +43,9 @@ One GitHub issue per step, a milestone per phase.
 9. **Full DRC joins the checks**: set `ROUTED := 1` in the board's Makefile,
    above the include, and get `make check` and `make fab` clean. Without that
    line, the board's release comes without gerbers.
-10. **Order.** Parts: `make order`, then Mike orders or gives his go-ahead.
-    Boards: Mike orders them, from the files on the GitHub release. Claude
-    never does. See "Files for the fab" in `references/rendering.md`.
+10. **Order**, by Mike or with his go-ahead. `make order` covers the parts.
+    Order boards only from the files on the GitHub release: see "Files for the
+    fab" in `references/rendering.md`.
 11. **Bring-up**, from a written procedure: what to measure, in what order,
     and the expected value, starting with the rails before anything that
     can be damaged is connected. Write it before the boards arrive.
@@ -70,7 +70,7 @@ Put each to him as a question with a recommendation. Don't assume.
 - Creating the repo.
 - `OVERWRITE=1`, for any target.
 - Loosening a fab rule or changing a board's layer count.
-- Placing an order for parts. Boards he orders himself.
+- Placing an order, for parts or boards.
 - Merging a PR.
 
 ## Rules that held

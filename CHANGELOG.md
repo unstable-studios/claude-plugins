@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.12](https://github.com/unstable-studios/claude-plugins/compare/v0.1.11...v0.1.12) (2026-12-23)
+
+
+### Features
+
+* **reviewer:** check that a new field appears wherever its siblings do ([#55](https://github.com/unstable-studios/claude-plugins/issues/55)) ([0377df1](https://github.com/unstable-studios/claude-plugins/commit/0377df15267f15a58be2cffa59353d594f33b396))
+* **skills:** add the pcb-project skill ([#54](https://github.com/unstable-studios/claude-plugins/issues/54)) ([ef7b300](https://github.com/unstable-studios/claude-plugins/commit/ef7b3007bcab6f1da7c08b8c3051b89e28c22015))
+
+
+### Documentation
+
+* **pcb-project:** describe make fab and release files ([#59](https://github.com/unstable-studios/claude-plugins/issues/59)) ([c90ed91](https://github.com/unstable-studios/claude-plugins/commit/c90ed914aa4fe85bb15956c23357024effa9c09f))
+
 ## [0.1.11](https://github.com/unstable-studios/claude-plugins/compare/v0.1.10...v0.1.11) (2026-12-09)
 
 

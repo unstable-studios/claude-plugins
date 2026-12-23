@@ -11,13 +11,14 @@ by git.
 | Routing in progress | `make placecheck`, `make images` | Same gate, and it prints the unconnected count without failing on it. The 2D plots show copper |
 | Routing finished | `make drc`, `make images` | Full DRC with parity: unconnected items and warnings fail |
 | Before any PR | `make check` | Everything that applies to the board's current state |
+| Routed, before the release PR merges | `make fab` | Its own DRC, then the gerbers read back against the board. A zip in `build/fab/` means it passed |
 
 ## Look at the images
 
-`make images` writes five PNGs to `build/images/`: `<board>-2d-top`,
-`-2d-bottom`, `-3d-top`, `-3d-bottom` and `-3d-iso`. Open each one before
-saying a placement is good: DRC passes a board with a connector facing
-inward. Check:
+`make images` writes PNGs to `build/images/`: `<board>-2d-top`, `-2d-bottom`,
+`-3d-top`, `-3d-bottom`, `-3d-iso`, and `-2d-in1` and so on for each inner
+copper layer. Open each one before saying a placement is good: DRC passes a
+board with a connector facing inward. Check:
 
 - Connectors at the edge, facing out, with room for the plug and a hand.
 - Decoupling capacitors at the pins they serve, and the regulator's input
@@ -28,18 +29,10 @@ inward. Check:
 - Reference, polarity and pin 1 marks readable, not under a part.
 - Parts only on the sides Mike agreed to.
 
-Then give Mike the image paths, with what you want him to decide.
+Then give Mike the images, with what you want him to decide. On a PR, CI posts
+them in a comment.
 
 ## What they leave out
-
-- **Inner layers.** The 2D plots are front and back only. For a 4-layer
-  board, plot each inner layer too, after `make images`, and open the PNG:
-
-  ```bash
-  kicad-cli pcb export svg --layers In1.Cu,Edge.Cuts --mode-single --fit-page-to-board \
-    --exclude-drawing-sheet -o build/images/<board>-in1.svg <board>.kicad_pcb
-  rsvg-convert -w 1400 -b white build/images/<board>-in1.svg -o build/images/<board>-in1.png
-  ```
 
 - **Missing 3D models.** A part with no model is just absent from the 3D
   render. Compare with the 2D plot before calling a space free. If most parts
@@ -50,13 +43,29 @@ Then give Mike the image paths, with what you want him to decide.
   first, or ask Mike to if he is routing.
 - **The back is mirrored** in the 2D plot, as seen from behind.
 
-## Version on the board
+## Files for the fab
 
-Silkscreen and title blocks that use `${VERSION}` show `x.y.z-dev`, except on
-the commit with the release tag `<board>-vx.y.z`. A board that says `-dev`
-wasn't rendered from a release: don't order from it.
+Merging a board's release PR makes a draft GitHub release. The release workflow
+runs `make release` on its tag, attaches the gerber zip, BOM and images, and
+then publishes it. As of 2026-12-23 no board has been released this way, so
+watch the first run.
 
-**Gap:** no target produces the board files for the fab yet (pcb-gen #7). The
-Makefile passes the version to `kicad-cli` and doesn't store it in the project,
-so a file exported from KiCad's window has no version on it. Tell Mike that
-before he orders a board.
+- **`ROUTED := 1` first.** Without it in the board's Makefile, the release comes
+  without gerbers and says so.
+- **`${VERSION}` on the silkscreen.** `make fab` refuses a board without it. It
+  shows `x.y.z-dev` on anything but a release.
+- **Fix a refusal before the merge.** CI runs `make fab` on the release PR.
+  After the merge the version is spent.
+- **Read what `make fab` prints last**, also in `build/fab/notes.txt`: what it
+  can't judge, such as the number of cutouts. Pass it on to Mike.
+- **Order only from the GitHub release**: `<board>-vx.y.z-gerbers.zip`. A zip
+  that starts with `DEV-` isn't a release. Neither is a board whose silkscreen
+  says `-dev`, or a file exported from KiCad's window, which has no version.
+
+Mike orders the boards. Give him the link to the release and what to check in
+OSH Park's preview before he pays: every copper layer, inner ones included, the
+cutouts and slots, the size, and the version on the silkscreen.
+
+`hardware/fab/README.md`, "Files for OSH Park", has the file list and what `fab`
+refuses
+([on GitHub](https://github.com/unstable-studios/pcb-gen/blob/main/template/hardware/fab/README.md)).

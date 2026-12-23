@@ -209,6 +209,7 @@ g "$T/feat" 'git switch "$B"' "switch to an unreadable branch alone is silent" s
 g "$T/main" 'git switch -c "fix/$(date +%s)" && git commit -m x' "a new branch named with a \$( ) is silent" silent
 g "$T/main" "git switch nope 2>/dev/null || git switch -c nope; git commit -m x" "switch or create is silent" silent
 g "$T/main" "for r in $T/main; do git -C \$r switch -c fix/y && git -C \$r commit -m x; done" "switch and commit in a loop is silent" silent
+g "$T/main" "if true; then cd $T/feat; fi; git switch -c fix/y; git -C $T/main commit -m x" "a switch in one of two directories doesn't clear the other" ask
 # Which directory: a cd that may not run leaves the old one possible.
 for c in "test -n \"\$CI\" && cd $T/feat; git commit -m x" "cd $T/main || cd $T/feat; git commit -m x" "(cd $T/feat && git status); git commit -m x" \
   "if true; then cd $T/feat; fi; git commit -m x" "case x in y) cd $T/feat ;; esac; git commit -m x" "cd $T/feat | cat; git commit -m x" \

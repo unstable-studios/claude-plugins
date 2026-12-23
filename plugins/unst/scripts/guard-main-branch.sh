@@ -167,7 +167,7 @@ sub read_doc {
 # dirs: where the shell can be (undef: unknown). prev, pushed: for cd - and popd. vars: the
 # values a variable can have. sw: per directory, the branches a checkout or switch in this
 # command can have left there ('' is the one it's on now). last: the directories of the latest,
-# as keys.
+# as one string.
 sub copy { my $s = shift; return { %$s, vars => { %{ $s->{vars} } }, sw => { %{ $s->{sw} } } } }
 sub merge {   # merge <state> <other>: everything possible in either, into the first
   my ($a, $b) = @_;
@@ -177,7 +177,7 @@ sub merge {   # merge <state> <other>: everything possible in either, into the f
     $a->{vars}{$k} = [uniq(map { @{ $_->{vars}{$k} || [$none] } } $a, $b)];
   }
   $a->{sw}{$_} = [uniq(@{ $a->{sw}{$_} || [''] }, @{ $b->{sw}{$_} || [''] })] for keys %{ { %{ $a->{sw} }, %{ $b->{sw} } } };
-  $a->{last} = { map { $_ => 1 } grep { $b->{last}{$_} } keys %{ $a->{last} } };
+  $a->{last} = '' if $a->{last} ne $b->{last};
 }
 
 # expand <word> <state>: { a => possible values, sub => holds a $( ) or a quoted space }
@@ -226,7 +226,7 @@ sub output {
   for my $at (@{ $g->{at} }) {
     my $repo = repo(@$at) or return $ANY;
     if ($q eq 'rev-parse --show-toplevel') { push @r, git($at, 'rev-parse', '--show-toplevel') }
-    elsif ($q =~ /^(?:branch --show-current|rev-parse --abbrev-ref HEAD|symbolic-ref (?:-q )?--short (?:-q )?HEAD)$/) { push @r, branches($st, $at) }
+    elsif ($q =~ /^(?:branch --show-current|rev-parse --abbrev-ref HEAD|symbolic-ref (?:-q )?--short (?:-q )?HEAD)$/) { push @r, branches($st, $at, where(@{ $g->{at} })) }
     else { return $ANY }
   }
   return @r ? uniq(@r) : $ANY;
@@ -255,14 +255,15 @@ sub repo {
   return unless git([$dir, $gd], 'rev-parse', '-q', '--verify', 'HEAD');
   return { id => $id, branch => $head =~ m{^refs/heads/(.*)} ? $1 : '(detached)' };
 }
-# branches: the ones a commit there could land on. After a switch in the same directory, what
-# it left; in another directory of that repo, that or the current one.
+# branches: the ones a commit there could land on. Where the latest switch was (all the
+# directories it could have run in: $where), what it left; elsewhere, that or the current one.
+sub where { return join "\n", sort map { join "\0", @$_ } @_ }
 sub branches {
-  my ($st, $at) = @_;
+  my ($st, $at, $where) = @_;
   my $repo = repo(@$at) or return;
   my $key = join "\0", @$at;
   my @keys = grep { /^(.*)\0(.*)$/s && ((repo($1, $2) || {})->{id} eq $repo->{id}) } keys %{ $st->{sw} };
-  my @b = $st->{last}{$key} ? @{ $st->{sw}{$key} } : ('', map { @{ $st->{sw}{$_} } } @keys);
+  my @b = $st->{last} eq $where && $st->{sw}{$key} ? @{ $st->{sw}{$key} } : ('', map { @{ $st->{sw}{$_} } } @keys);
   return uniq(map { $_ eq '' ? $repo->{branch} : $_ } @b);
 }
 # is_main <name>: main or master, or a name with an unreadable part or glob that could be.
@@ -363,7 +364,7 @@ sub git_command {
   return if $sub eq 'pull' && $has{'--ff-only'};
   my @names = grep { !/^-/ } map { $_->{a}[0] } @args;
   for my $at (@{ $g->{at} }) {
-    for my $b (branches($st, $at)) {
+    for my $b (branches($st, $at, where(@{ $g->{at} }))) {
       next unless is_main($b);
       if ($b =~ /$ANY/) { ask("Can't tell which branch this git $sub is on after the checkout. Name the branch, or confirm it isn't main.") }
       next if $sub eq 'merge' && $has{'--ff-only'} && @names == 1 && $names[0] =~ /^(?:(?:origin|upstream)\/\Q$b\E|\@\{u(?:pstream)?\})$/;
@@ -399,7 +400,7 @@ sub push_command {
   for my $at (@{ $g->{at} }) {
     # Outside a repo (or before its first commit) nothing is pushed; an unknown one may be.
     next if defined $at->[0] && defined $at->[1] && !repo(@$at);
-    my @b = branches($st, $at);
+    my @b = branches($st, $at, where(@{ $g->{at} }));
     ask('This pushes every branch, main included. Name the branch to push, or confirm.') if $all;
     my @dst;
     if (!@refs) { @dst = (@b, map { configured($at, $_) } @b) unless $delete }
@@ -445,7 +446,8 @@ sub switch_branch {
   }
   my $tried = $st->{tried};
   $st->{tried} = undef;
-  my %last;
+  my $where = where(@{ $g->{at} });
+  my $switched = @new || ($track && @word) || grep { is_main($_) } @word;
   for my $at (@{ $g->{at} }) {
     next unless repo(@$at);
     my $key = join "\0", @$at;
@@ -455,22 +457,22 @@ sub switch_branch {
       $st->{tried} = [@word];
       for my $w (@word) {
         if ($w eq '@{-1}') {   # the branch before; earlier switches here may have changed it
-          push @b, branches($st, $at), map { m{^refs/heads/(.*)} ? $1 : () } git($at, 'rev-parse', '--symbolic-full-name', '@{-1}');
-        } elsif ($w =~ /$ANY|\@\{/) { push @b, branches($st, $at), $ANY if is_main($w =~ s/\@\{.*/$ANY/sr) }
+          push @b, branches($st, $at, $where), map { m{^refs/heads/(.*)} ? $1 : () } git($at, 'rev-parse', '--symbolic-full-name', '@{-1}');
+        } elsif ($w =~ /$ANY|\@\{/) { push @b, branches($st, $at, $where), $ANY if is_main($w =~ s/\@\{.*/$ANY/sr) }
         elsif (is_main($w) || git($at, 'show-ref', '--verify', "refs/heads/$w") || git($at, 'for-each-ref', '--format=x', "refs/remotes/*/$w")) { push @b, $w }
-        elsif (@word > 1) { push @b, branches($st, $at) }
+        elsif (@word > 1) { push @b, branches($st, $at, $where) }
       }
     }
     next unless @b;
     # A switch right after `>file;` has never counted; the current branch stays possible.
-    push @b, branches($st, $at) if $st->{glued};
+    push @b, branches($st, $at, $where) if $st->{glued};
     # `git switch x || git switch -c x`: it's on x either way.
     if ($st->{or} && $tried) { push @b, grep { !/$ANY|\@/ } @$tried }
     $st->{switched} = 1 if $st->{or} && $tried;
     $st->{sw}{$key} = [uniq(@b)];
-    $last{$key} = 1;
+    $switched = 1;
   }
-  $st->{last} = \%last if %last;
+  $st->{last} = $where if $switched;
 }
 
 # ---- following the command ----
@@ -658,7 +660,7 @@ sub change_dir {
   ask('Too many directories to check for main. Split the command, or confirm.') if @to > 200;
 }
 
-run(lex($command), { dirs => [$base], prev => [$base], pushed => [], vars => {}, sw => {}, last => {}, piped => '' });
+run(lex($command), { dirs => [$base], prev => [$base], pushed => [], vars => {}, sw => {}, last => '', piped => '' });
 PERL
 
 reason=$(jq -j '(.cwd // ""), "\u0000", (.tool_input.command // "")' <<<"$input" 2>/dev/null | perl -e "$guard" 2>/dev/null) || exit 0

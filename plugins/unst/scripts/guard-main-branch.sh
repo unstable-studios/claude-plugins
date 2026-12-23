@@ -8,15 +8,15 @@
 #    as it was, so nothing it asks about goes silent. Some of its asks are false.
 # 2. The Perl reader parses it as the shell would (quotes, $( ), here-documents, sh -c strings)
 #    and follows it in order, tracking which directories, branches and variable values are
-#    possible. It judges every command that commits or pushes, where it runs. Commands are
-#    taken to succeed; one that may not run (after `||`, in an `if`, in a pipeline) adds a
-#    possibility instead of replacing one.
+#    possible. It judges every command that commits or pushes, where it runs. A branch or a
+#    push's destination that can't be known (a switch that may not have run, a config change)
+#    is its own value, $ANY, and asks.
 # README.md, "guard-main-branch", lists what asks and what isn't covered.
 #
 # Needs jq and perl (core modules only). bash 3.2 (macOS): no associative arrays, and no
-# `set -u` (an empty "${a[@]}" is unbound). Never blocks on its own failure: any error exits 0
-# with no output. Running out of time isn't one: the hook's 5 s timeout would let the command
-# through, so it asks after 3.
+# `set -u` (an empty "${a[@]}" is unbound). Bad input or a missing tool exits 0 with no output.
+# A reader that breaks off asks, and so does one that isn't done in 3 s: the hook's 5 s timeout
+# would let the command through.
 set -o pipefail
 
 input=$(cat 2>/dev/null) || exit 0
@@ -181,8 +181,9 @@ use Cwd ();
 use File::Glob ();
 no warnings;
 
-# ANY stands for text only the shell could work out.
-my $ANY = "\1";
+# ANY stands for text only the shell could work out, and for a branch or a push's destination
+# that can't be known. As a branch it could be main, so it asks. OTHER is a branch that isn't main.
+my ($ANY, $OTHER) = ("\1", '(a branch)');
 my $GIT = qr{(?:^|/)git$};
 my $SHELL = qr{(?:^|/)(?:ba|z|da|k)?sh$|(?:^|/)su$};
 my $WRITES = qr/^(?:commit|push|merge|cherry-pick|revert|am|pull|subtree)$/;
@@ -195,13 +196,17 @@ $command =~ tr/\0\1//d;
 (my $bare = $command) =~ s/\\\n//g;
 $bare =~ tr/'"\\//d;
 exit unless $bare =~ /git/ && $bare =~ /commit|push|merge|cherry-pick|revert|am|pull|subtree/;
-# Set when the command changes git config, a remote or an upstream: what git reads now may not
-# hold when a later pull or push runs.
-my $reconfigured = $bare =~ /\bgit\b[^\n]*\sconfig\s|GIT_CONFIG|\.git\/config|gitconfig|--set-upstream-to|\bbranch\b[^\n;|&]*\s-u|\bremote\s+(?:add|set-|rename)/i;
-my $repush = $bare =~ /push\.default|remote\.\S+\.push/i;
+# The command is followed twice. The first time only looks for changes to git config, a remote or an
+# upstream, anywhere in it: with one, where a push goes and what a pull does can't be known.
+my ($looking, $changed) = (1, 0);
+my $missed;   # resolve had to settle for a parent directory
+my $SETTING = qr/^(?:(?:push|core)$|push\.default|core\.worktree|(?:pull|merge|branch|remote|rebase|url|include|includeif)\b)|$ANY/i;
+my $CONFIG_FILE = qr{(?:^|/)(?:\.git/config|\.gitconfig|git/config)$};
 $base = Cwd::getcwd() unless length $base && -d $base;
 
-sub ask { print $_[0]; exit }
+sub ask { return if $looking; print $_[0]; exit }
+# setting <key[=value]...>: is one of them a setting that moves a push or changes a pull?
+sub setting { return scalar grep { s/=.*//sr =~ $SETTING } @_ }
 sub uniq { my %s; grep { !$s{$_ // "\0"}++ } @_ }
 
 # ---- reading ----
@@ -213,9 +218,18 @@ sub lex { my $s = shift; pos($s) = 0; return lex_until(\$s, '') }
 
 sub lex_until {
   my ($s, $end) = @_;
-  my (@t, $w, @docs, $redir, $depth);
+  my (@t, $w, @docs, $redir, $depth, $case);
   my $add = sub { $w ||= [0]; push @$w, grep { $_ } @_ };
-  my $finish = sub { push @t, [$redir || 'w', $w] if $w; $redir = '' if $w; $w = undef };
+  my $finish = sub {
+    return unless $w;
+    my $t = [$redir || 'w', $w];
+    # In case ... esac, the `)` after a pattern doesn't close a $( ).
+    if (!@t || $t[-1][0] eq 'o' || literal($t[-1]) =~ /^(?:then|do|else|elif|if|while|until|!|\{)$/) {
+      $case++ if literal($t) eq 'case';
+      $case-- if literal($t) eq 'esac' && $case;
+    }
+    push @t, $t; $redir = ''; $w = undef;
+  };
   while (1) {
     if ($$s =~ /\G\\\n/gc) { next }
     if ($$s =~ /\G[ \t\r]+/gc) { $finish->(); next }
@@ -243,16 +257,16 @@ sub lex_until {
     if ($$s =~ /\G\\(.)/gcs) { $add->(['l', $1]); next }
     if ($$s =~ /\G[<>]\(/gc) { $add->(['s', lex_until($s, ')')]); next }
     if (my @p = dollar($s, 0)) { $add->(@p); next }
-    # (( arithmetic )), unless it holds a git command: then it's two subshells.
+    # (( arithmetic )). One with a git command in it may be two subshells, which run it, or not.
     if (!$w && $$s =~ /\G\(\(((?:[^()]++|\((?1)\))*+)\)\)/gc) {
       my $x = $1;
       if ($x !~ /git/) { next }
-      pos($$s) -= length($x) + 3; $depth++; push @t, ['o', '(']; next;
+      pos($$s) -= length($x) + 3; $depth++; push @t, ['w', [0, ['l', ':']]], ['o', '||'], ['o', '(']; next;
     }
     if ($$s =~ /\G(&&|\|\||;;&?|;&|\|&|[;|()]|&(?!>))/gc) {
       my $op = $1;
       $finish->();
-      if ($op eq ')' && !$depth && $end) { return \@t }
+      if ($op eq ')' && !$depth && $end && !$case) { return \@t }
       $depth++ if $op eq '(';
       $depth-- if $op eq ')' && $depth;
       push @t, ['o', $op]; next;
@@ -324,24 +338,40 @@ sub read_doc {
 
 # ---- state ----
 # dirs: where the shell can be (undef: unknown). prev, pushed: for cd - and popd. vars: the
-# values a variable can have. sw: per directory, the branches a checkout or switch in this
-# command can have left there ('' is the one it's on now). last: the directories of the latest,
-# as one string.
-sub copy { my $s = shift; return { %$s, vars => { %{ $s->{vars} } }, sw => { %{ $s->{sw} } } } }
-sub merge {   # merge <state> <other>: everything possible in either, into the first
+# values a variable can have. on: per repo, where a switch in this command left it:
+# { b => the branch, was => the one before, where => the repos that switch was for }.
+# pend: the state before an `&&` command that may not have run, until its list ends.
+sub copy { my $s = shift; return { %$s, vars => { %{ $s->{vars} } }, on => { %{ $s->{on} } } } }
+# either <branch> <branch>: what's known when it's one of the two.
+sub either { my ($x, $y) = @_; return $x eq $y ? $x : is_main($x) || is_main($y) ? $ANY : $OTHER }
+my %disk;   # repo id => the branch it's on now
+sub merge_on {
+  my ($a, $b) = @_;
+  for my $id (keys %{ { %{ $a->{on} }, %{ $b->{on} } } }) {
+    my ($x, $y) = map { $_->{on}{$id} || { b => $disk{$id}, was => $ANY, where => $id } } $a, $b;
+    next if $x == $y;
+    my ($bx, $by) = map { $_->{where} eq $id ? $_->{b} : either($_->{b}, $disk{$id}) } $x, $y;
+    my $same = $x->{where} eq $y->{where} && $x->{b} eq $y->{b};
+    $a->{on}{$id} = { b => $same ? $x->{b} : either($bx, $by), where => $same ? $x->{where} : $id, was => $x->{was} eq $y->{was} ? $x->{was} : $ANY };
+  }
+}
+sub merge {   # merge <state> <other>: what's known when it's either, into the first
   my ($a, $b) = @_;
   $a->{$_} = [uniq(@{ $a->{$_} }, @{ $b->{$_} })] for qw(dirs prev pushed);
+  merge_vars($a, $b);
+  merge_on($a, $b);
+}
+sub merge_vars {
+  my ($a, $b) = @_;
   for my $k (keys %{ { %{ $a->{vars} }, %{ $b->{vars} } } }) {
     my $none = $k eq 'GIT_DIR' ? '' : $ANY;
     $a->{vars}{$k} = [uniq(map { @{ $_->{vars}{$k} || [$none] } } $a, $b)];
   }
-  $a->{sw}{$_} = [uniq(@{ $a->{sw}{$_} || [''] }, @{ $b->{sw}{$_} || [''] })] for keys %{ { %{ $a->{sw} }, %{ $b->{sw} } } };
-  $a->{last} = '' if $a->{last} ne $b->{last};
 }
 
 # carry <state> <subshell's state>: a directory or variable set in a subshell or child process
 # ends with it, but a branch it switched to stays.
-sub carry { my ($st, $in) = @_; @$st{qw(sw last)} = @$in{qw(sw last)} }
+sub carry { my ($st, $in) = @_; $st->{on} = $in->{on} }
 
 # expand <word> <state>: { a => possible values, sub => holds a $( ) or a quoted space }
 sub expand {
@@ -388,7 +418,7 @@ sub output {
   for my $at (@{ $g->{at} }) {
     my $repo = repo(@$at) or return $ANY;
     if ($q eq 'rev-parse --show-toplevel') { push @r, git($at, 'rev-parse', '--show-toplevel') }
-    elsif ($q =~ /^(?:branch --show-current|rev-parse --abbrev-ref HEAD|symbolic-ref (?:-q )?--short (?:-q )?HEAD)$/) { push @r, branches($st, $at, where(@{ $g->{at} })) }
+    elsif ($q =~ /^(?:branch --show-current|rev-parse --abbrev-ref HEAD|symbolic-ref (?:-q )?--short (?:-q )?HEAD)$/) { push @r, branch($st, $at, where(@{ $g->{at} })) }
     else { return $ANY }
   }
   return @r ? uniq(@r) : $ANY;
@@ -426,18 +456,23 @@ sub repo {
   return unless defined $dir && defined $gd;
   my ($id, $head) = git([$dir, $gd], 'rev-parse', '--absolute-git-dir', '--symbolic-full-name', 'HEAD') or return;
   return unless git([$dir, $gd], 'rev-parse', '-q', '--verify', 'HEAD');
-  return { id => $id, branch => $head =~ m{^refs/heads/(.*)} ? $1 : '(detached)' };
+  $disk{$id} = $head =~ m{^refs/heads/(.*)} ? $1 : '(detached)';
+  return { id => $id, branch => $disk{$id} };
 }
-# branches: the ones a commit there could land on. Where the latest switch was (all the
-# directories it could have run in: $where), what it left; elsewhere, that or the current one.
-sub where { return join "\n", sort map { join "\0", @$_ } @_ }
-sub branches {
+# branch: the one a commit there lands on, or nothing outside a repo. A switch that ran in one of
+# several repos is known only to commands that run in the same ones ($where).
+sub where { return join "\n", uniq(sort map { (repo(@$_) || {})->{id} // '' } @_) }
+sub branch {
   my ($st, $at, $where) = @_;
   my $repo = repo(@$at) or return;
-  my $key = join "\0", @$at;
-  my @keys = grep { /^(.*)\0(.*)$/s && ((repo($1, $2) || {})->{id} eq $repo->{id}) } keys %{ $st->{sw} };
-  my @b = $st->{last} eq $where && $st->{sw}{$key} ? @{ $st->{sw}{$key} } : ('', map { @{ $st->{sw}{$_} } } @keys);
-  return uniq(map { $_ eq '' ? $repo->{branch} : $_ } @b);
+  my $on = $st->{on}{ $repo->{id} } or return $repo->{branch};
+  return $on->{where} eq $repo->{id} || $on->{where} eq $where ? $on->{b} : either($on->{b}, $repo->{branch});
+}
+# set_branch <state> <at> <where> <branch> <the one before, if that isn't certain>
+sub set_branch {
+  my ($st, $at, $where, $b, $was) = @_;
+  my $repo = repo(@$at) or return;
+  $st->{on}{ $repo->{id} } = { b => $b, was => $was // branch($st, $at, $where), where => $where };
 }
 # is_main <name>: main or master, or a name with an unreadable part or glob that could be.
 sub is_main {
@@ -467,6 +502,7 @@ sub resolve {
     my @m = ($p);
     if ($p =~ /[*?\[]/ && !-d $p) { @m = grep { -d } File::Glob::bsd_glob($p); @m = ($p) unless @m }
     for my $m (@m) {
+      $missed = 1 if !-d $m;
       1 while !-d $m && $m =~ s{/[^/]*$}{};
       $m = '/' if $m eq '';
       push @r, $cd ? $m : Cwd::realpath($m);
@@ -487,8 +523,8 @@ sub parse_git {
     if ($o eq '-C') { my $v = $val->(); @dirs = uniq(map { resolve($_, $v) } @dirs) }
     elsif ($o =~ /^--git-dir(=|$)/) { $gd = $val->() }
     elsif ($o =~ /^--work-tree(=|$)/) { push @trees, $val->() }
-    elsif ($o eq '-c') { $config = 1; my $v = $val->(); $alias{$1} = $2 if $v->{a}[0] =~ /^alias\.([^=]*)=(.*)/s }
-    elsif ($o =~ /^--config-env(=|$)/) { $config = 1; $val->() }
+    elsif ($o eq '-c') { my $v = $val->(); $config ||= setting(@{ $v->{a} }); $alias{$1} = $2 if $v->{a}[0] =~ /^alias\.([^=]*)=(.*)/s }
+    elsif ($o =~ /^--config-env(=|$)/) { $config ||= setting(@{ $val->()->{a} }) }
     elsif ($o =~ /^--(?:namespace|exec-path|super-prefix|attr-source)$/) { $val->() if $o ne '--exec-path' || @f > 2 }
     elsif ($o =~ /$ANY/) { $config = 1 }
     elsif ($o !~ /^-/) { last }
@@ -524,6 +560,7 @@ sub git_command {
     return carry($st, $in);
   }
   if ($sub eq 'checkout' || $sub eq 'switch') { return switch_branch($st, $g, map { $_->{a} } @args) }
+  if ($sub =~ /^(?:config|remote|branch|symbolic-ref|rebase|stash)$/) { return other_command($st, $g, @args) }
   if ($sub eq 'submodule') {
     shift @args while @args && $args[0]{a}[0] ne 'foreach';
     shift @args;
@@ -532,7 +569,8 @@ sub git_command {
     $in->{dirs} = [uniq(map { $_->[0] } @{ $g->{at} })];
     return run(lex(join ' ', map { $_->{a}[0] } @args), $in);
   }
-  return unless $sub =~ $WRITES;
+  $changed = 1 if $sub =~ /^(?:fetch|pull)$/ && grep { grep { /^--set-u/ } @{ $_->{a} } } @args;
+  return if $looking || $sub !~ $WRITES;
   return push_command($st, $g, @args) if $sub eq 'push';
   my %has = map { $_ => 1 } map { @{ $_->{a} } } @args;
   return if $sub ne 'commit' && grep { $has{$_} } qw(--abort --quit);
@@ -540,13 +578,61 @@ sub git_command {
   my @opts = grep { /^-/ } map { @{ $_->{a} } } @args;
   my @names = grep { !/^-/ } map { $_->{a}[0] } @args;
   for my $at (@{ $g->{at} }) {
-    for my $b (branches($st, $at, where(@{ $g->{at} }))) {
-      next unless is_main($b);
-      if ($b =~ /$ANY/) { ask("Can't tell which branch this git $sub is on after the checkout. Name the branch, or confirm it isn't main.") }
-      next if $sub =~ /^(?:merge|pull)$/ && !$g->{config} && !$reconfigured && fast_forwards($sub, $at, $b, \@opts, @names);
-      if ($sub eq 'commit') { ask("On $b. Commit on a branch instead (<type>/<short-description>), or confirm.") }
-      ask("This git $sub writes to $b. Run it on a branch instead (<type>/<short-description>), or confirm.");
+    my $b = branch($st, $at, where(@{ $g->{at} })) // next;
+    next unless is_main($b);
+    if ($sub =~ /^(?:merge|pull)$/ && !$g->{config} && !$changed) {
+      # On main or not, a fast-forward to its own remote copy is fine.
+      my @as = $b =~ /$ANY/ ? grep { git($at, 'show-ref', '--verify', "refs/heads/$_") } qw(main master) : $b;
+      next if @as && @as == grep { fast_forwards($sub, $at, $_, \@opts, @names) } @as;
     }
+    ask("Can't tell which branch this git $sub is on: a checkout before it may not have run, or its branch can't be read. Run the checkout on its own first, or confirm it isn't main.") if $b =~ /$ANY/;
+    ask("On $b. Commit on a branch instead (<type>/<short-description>), or confirm.") if $sub eq 'commit';
+    ask("This git $sub writes to $b. Run it on a branch instead (<type>/<short-description>), or confirm.");
+  }
+}
+
+# other_command: the ones besides checkout and switch that change config, a remote, an upstream or
+# the branch it's on.
+sub other_command {
+  my ($st, $g, @args) = @_;
+  my $sub = $g->{sub};
+  my %valued = (config => qr/^(?:-f|--(?:file|blob|type|default|value|comment|url))$/, 'symbolic-ref' => qr/^-m$/,
+    rebase => qr/^(?:-[sXxC]|--(?:onto|exec|strategy|strategy-option|whitespace|empty))$/);
+  my (@o, @n);
+  while (my $f = shift @args) {
+    # After its key, git config takes everything as a value (mergeOptions --no-ff).
+    my $value = $sub eq 'config' && @n && (@n > 1 || $n[0][0] !~ /^(?:get|list|set|unset|edit|(?:rename|remove)-section)$/);
+    if ($value || $f->{a}[0] !~ /^-/) { push @n, $f->{a}; next }
+    push @o, @{ $f->{a} };
+    shift @args if $valued{$sub} && $f->{a}[0] =~ $valued{$sub};
+  }
+  my $first = $n[0] ? $n[0][0] : '';
+  if ($sub eq 'config') {
+    return if grep { /^(?:--get.*|-l|--list)$/ } @o or $first =~ /^(?:get|list)$/ or @n == 1 && !grep { /^(?:-e|--edit|--unset.*|--re.*)$/ } @o;
+    my @keys = $first =~ /^(?:set|unset|(?:rename|remove)-section)$/ ? @n[1 .. $#n] : @n;
+    @keys = $keys[0] if @keys && $first ne 'rename-section' && !grep { $_ eq '--rename-section' } @o;
+    $changed = 1 if !@keys || $first eq 'edit' || setting(map { @$_ } @keys);
+    return;
+  }
+  if ($sub eq 'remote') { $changed = 1 if @n && $first !~ /^(?:show|get-url|prune|update|set-head)$/; return }
+  my $new;
+  if ($sub eq 'branch') {
+    $changed = 1 if grep { /^(?:-u.*|--set-up.*|--unset-up.*|-t|--track.*|$ANY)$/ } @o;
+    $new = $n[-1] if @n && grep { /^(?:-[a-zA-Z]*[mM]|--move)$/ } @o;
+  }
+  elsif ($sub eq 'symbolic-ref') { $new = [map { s{^refs/heads/}{}r } @{ $n[1] }] if @n > 1 && $first eq 'HEAD' }
+  elsif ($sub eq 'rebase') {   # git rebase <upstream> <branch>
+    $new = $n[grep({ $_ eq '--root' } @o) ? 0 : 1];
+  }
+  elsif ($sub eq 'stash') { $new = $n[1] if $first eq 'branch' }
+  return unless $new;
+  my $where = where(@{ $g->{at} });
+  for my $at (@{ $g->{at} }) {
+    my $b = $new->[0];
+    $b = either($b, $_) for @$new[1 .. $#$new];
+    # `branch -m old new` renames the current branch only if it's the old one.
+    $b = either($b, branch($st, $at, $where) // $b) if $sub eq 'branch' && @n > 1;
+    set_branch($st, $at, $where, $b, $ANY);   # `git switch -` doesn't count these as a checkout
   }
 }
 
@@ -563,11 +649,18 @@ sub fast_forwards {
   return if @refs > 1 || (@refs && $refs[0] ne $b);
   my ($up) = git($at, 'rev-parse', '--symbolic-full-name', "$b\@{upstream}");
   if (!defined $up) { return $only && (!defined $remote || @refs) }
-  return unless $up =~ m{^refs/remotes/([^/]+)/\Q$b\E$} && (!defined $remote || $remote eq $1);
+  return unless $up =~ m{^refs/remotes/([^/]+)/\Q$b\E$};
+  return unless !defined $remote || $remote eq $1 || $only && same_url($remote, git($at, 'config', '--get', "remote.$1.url"));
   return 1 if $only;
   return if grep { exists $conf{$_} && $conf{$_} !~ /^(?:true|yes|on|1|only|)$/i } qw(pull.ff merge.ff);
   my ($ahead) = git($at, 'rev-list', '--count', "$up..refs/heads/$b", '--');
   return $ahead eq '0';
+}
+
+# same_url <url> <url>: https, ssh and git\@host:path forms of one repo.
+sub same_url {
+  my ($x, $y) = map { s{^(?:https|ssh)://}{}r =~ s{^[^/:\@]*\@}{}r =~ s{^([^/:]+):(?!\d+/)}{$1/}r =~ s{(?:\.git)?/*$}{}r } @_[0, 1];
+  return length $x && $_[0] =~ m{^(?:https|ssh)://|\@} && $x eq $y;
 }
 
 sub push_command {
@@ -581,148 +674,275 @@ sub push_command {
     elsif ($o !~ /^-/) { push @pos, $f }
   }
   my (undef, @refs) = @pos;
+  my $every = 'This pushes every %sbranch, main included. Name the branch to push, or confirm.';
+  my $where = where(@{ $g->{at} });
   for my $at (@{ $g->{at} }) {
     # Outside a repo (or before its first commit) nothing is pushed; an unknown one may be.
     next if defined $at->[0] && defined $at->[1] && !repo(@$at);
-    my @b = branches($st, $at, where(@{ $g->{at} }));
-    ask('This pushes every branch, main included. Name the branch to push, or confirm.') if $all;
-    my @dst;
-    if (!@refs) { @dst = (@b, map { configured($at, $_) } @b) unless $delete }
+    my $b = branch($st, $at, $where);   # not known in an unknown repo, which is left to auto mode
+    ask(sprintf $every, '') if $all;
+    my @dst = @refs || $delete ? () : destinations($g, $at, $b, '');
+    push @dst, $ANY if @pos == 1 && grep { /$ANY/ } @{ $pos[0]{a} };   # git push $ARGS
     for my $r (map { @{ $_->{a} } } @refs) {
       (my $x = $r) =~ s/^\+//;
-      if ($x eq ':') { ask('This pushes every matching branch, main included. Name the branch to push, or confirm.') }
+      ask(sprintf $every, 'matching ') if $x eq ':';
       my $d = $x =~ s/.*://sr;
-      my $drop = $delete || $x =~ /^:/;
-      if ($d eq 'HEAD' || $d eq '@') { push @dst, @b; next }
-      push @dst, configured($at, $d) if $x !~ /:/ && !$drop;
+      if ($x !~ /:/ && !$delete) { push @dst, destinations($g, $at, $x =~ /^(?:HEAD|\@)$/ ? ($b, 'HEAD') : ($x, 'name')); next }
+      $d = $b if $d eq 'HEAD' || $d eq '@';
       $d =~ s{^(?:refs/)?heads/}{};
-      push @dst, $d unless $drop && $d =~ /$ANY/;   # a loop over old branches
+      push @dst, $d unless $d =~ /$ANY/ && ($delete || $x =~ /^:/);   # a loop over old branches
     }
     for my $d (@dst) {
-      next unless is_main($d);
-      if ($d =~ /$ANY/) { ask("Can't tell which branch this pushes to (" . show($d) . "). Name the branch, or confirm it isn't main.") }
-      if ($d =~ /\*/) { ask("This pushes every branch matching $d, main included. Name the branch to push, or confirm.") }
+      next unless defined $d && is_main($d);
+      ask("Can't tell which branch this pushes to. Name it (git push origin HEAD:<branch>), or confirm it isn't main.") if $d =~ /$ANY/;
+      ask("This pushes every branch matching $d, main included. Name the branch to push, or confirm.") if $d =~ /\*/;
       ask($delete ? "This deletes $d on the remote. Confirm to delete it." : "This pushes to $d. Push a branch instead (<type>/<short-description>), or confirm.");
     }
   }
 }
-# configured <at> <branch>: where git's config sends it when that isn't its own name
-# (push.default=upstream, remote.<name>.push).
-sub configured {
-  my ($at, $b) = @_;
-  return if $b =~ /$ANY|\*/ || !defined $at->[0] || !defined $at->[1];
-  my @conf = git($at, 'config', '--get-regexp', '^(push\.default|remote\..*\.push)$');
-  my $upstream = $repush || grep { /^push\.default (?:upstream|tracking)$/ } @conf;
-  return unless $upstream || grep { /^remote\./ } @conf;
-  my @ref = map { git($at, 'rev-parse', '--symbolic-full-name', "$b\@{$_}") } 'push', ($repush ? 'upstream' : ());
-  return map { m{^refs/remotes/[^/]+/(.*)} ? $1 : () } @ref;
+# destinations <git> <at> <branch> <how>: where a push without `src:dst` goes, by git's config.
+# How it names the branch: '' (not at all), HEAD or name. https://git-scm.com/docs/git-push
+sub destinations {
+  my ($g, $at, $b, $how) = @_;
+  return $ANY if $g->{config} || $changed;
+  return unless defined $b;
+  $b =~ s{^(?:refs/)?heads/}{};
+  return $b unless defined $at->[0] && defined $at->[1];
+  my ($default, @dst) = ('', $b);
+  for (git($at, 'config', '--get-regexp', '^(push\.default|remote\..*\.(push|mirror))$')) {
+    my ($key, $v) = split / /, $_, 2;
+    if ($key eq 'push.default') { $default = $v }
+    elsif ($key =~ /mirror$/) { push @dst, '*' if $v !~ /^(?:false|no|off|0)$/i }
+    else { $v =~ s/^\+|^.*://g; $v =~ s{^(?:refs/)?heads/}{}; $v =~ s/\*/$b/ if $how; push @dst, $v =~ /^(?:HEAD|\@|)$/ ? $b : $v }
+  }
+  push @dst, '*' if $default eq 'matching' && !$how;
+  if ($default =~ /^(?:upstream|tracking)$/ && $how ne 'HEAD') {
+    # A branch made or left unknown by this command has no upstream to read yet.
+    return $ANY unless git($at, 'show-ref', '--verify', "refs/heads/$b");
+    push @dst, map { m{^refs/(?:heads|remotes/[^/]+)/(.*)} ? $1 : () } git($at, 'rev-parse', '--symbolic-full-name', "$b\@{upstream}");
+  }
+  return @dst;
 }
 
 sub switch_branch {
   my ($st, $g, @args) = @_;
-  my (@new, @word, $track, $paths, $detach);
+  my ($new, $track, $paths, @word);
+  my $one = sub { my ($b, @more) = @{ $_[0] || [''] }; $b = either($b, $_) for @more; $b };
   while (my $a = shift @args) {
     my $o = $a->[0];
-    if ($o =~ /^(?:-[bc]|--orphan|--create)$/) { @new = map { $_ eq $ANY ? '(new)' : $_ } @{ shift(@args) || [] } }   # -b can't replace main
-    elsif ($o =~ /^(?:-[BC]|--force-create)$/) { @new = @{ shift(@args) || [] } }
-    elsif ($o =~ /^(?:-t|--track)/) { $track = 1 }
-    elsif ($o eq '-d' || $o eq '--detach') { @new = ('(detached)') }
-    elsif ($o eq '--') { $paths = 1; last }
-    elsif ($o eq '-') { @word = ('@{-1}') unless @word }
-    elsif ($o !~ /^-/) { @word = @$a unless @word }
-  }
-  my $tried = $st->{tried};
-  $st->{tried} = undef;
-  my $where = where(@{ $g->{at} });
-  my $switched = @new || ($track && @word) || grep { is_main($_) } @word;
-  for my $at (@{ $g->{at} }) {
-    next unless repo(@$at);
-    my $key = join "\0", @$at;
-    my @b = @new;
-    if (!@b && $track && @word) { @b = map { s{^[^/]*/}{}r } @word }
-    if (!@b && !$paths) {
-      $st->{tried} = [@word];
-      for my $w (@word) {
-        if ($w eq '@{-1}') {   # the branch before; earlier switches here may have changed it
-          push @b, branches($st, $at, $where), map { m{^refs/heads/(.*)} ? $1 : () } git($at, 'rev-parse', '--symbolic-full-name', '@{-1}');
-        } elsif ($w =~ /$ANY|\@\{/) { push @b, branches($st, $at, $where), $ANY if is_main($w =~ s/\@\{.*/$ANY/sr) }
-        elsif (is_main($w) || git($at, 'show-ref', '--verify', "refs/heads/$w") || git($at, 'for-each-ref', '--format=x', "refs/remotes/*/$w")) { push @b, $w }
-        elsif (@word > 1) { push @b, branches($st, $at, $where) }
-      }
+    # -b x, -bx, -qfb x, --create x, --create=x and git's short forms of the long ones
+    if ($o =~ /^(?:-[a-zA-Z]*?([bcBC])(?=(.*))|--(cr|or|force-c)[a-z-]*(?:=(?=(.*)))?)/s) {
+      my ($o, $with) = ($1 // $3, length($2 // $4));
+      my $force = $o =~ /^(?:[BC]|force-c)$/;
+      $new = $one->($with ? [map { substr $_, -$with } @$a] : shift @args);
+      $new = $OTHER if $new =~ /$ANY/ && !$force;   # these can't replace main
     }
-    next unless @b;
-    # `git switch x || git switch -c x`: it's on x either way.
-    if ($st->{or} && $tried) { push @b, grep { !/$ANY|\@/ } @$tried }
-    $st->{switched} = 1 if $st->{or} && $tried;
-    $st->{sw}{$key} = [uniq(@b)];
-    $switched = 1;
+    elsif ($o =~ /^(?:-[a-zA-Z]*t|--tr)/) { $track = 1 }
+    elsif ($o =~ /^(?:-[a-zA-Z]*d|--det)/) { $new = '(detached)' }
+    elsif ($o eq '--') { $paths = 1; last }
+    elsif ($o eq '-') { push @word, '@{-1}' }
+    elsif ($o !~ /^-/) { push @word, $one->($a) }
   }
-  $st->{last} = $where if $switched;
+  my $file = $g->{sub} eq 'checkout';
+  my $w = $word[0];
+  my $tried = $st->{or};
+  $st->{tried} = $new // $w;
+  return if !defined $new && (!@word || $paths);
+  $new = $w =~ s{^[^/]*/}{}r if !defined $new && $track;
+  my $where = where(@{ $g->{at} });
+  my %to;
+  for my $at (@{ $g->{at} }) {
+    my $repo = repo(@$at) or next;
+    my $now = branch($st, $at, $where);
+    my ($b, $was) = ($new, undef);
+    if (!defined $b) {
+      if ($w eq '@{-1}') {
+        my $on = $st->{on}{ $repo->{id} };
+        my ($ref) = $on ? () : git($at, 'rev-parse', '--symbolic-full-name', '@{-1}');
+        $b = $on ? $on->{was} : $ref =~ m{^refs/heads/(.*)} ? $1 : $now;
+      }
+      elsif ($w =~ /$ANY|\@\{/) { $b = is_main($w =~ s/\@\{.*/$ANY/sr) ? $ANY : $OTHER }
+      elsif ($file && @word > 1) {   # checkout <commit> <path>
+        next if $word[1] !~ /$ANY/;
+        ($b, $was) = (either($now, $w), $ANY);
+      }
+      elsif (is_main($w) || git($at, 'show-ref', '--verify', "refs/heads/$w") || git($at, 'for-each-ref', '--format=x', "refs/remotes/*/$w")) { $b = $w }
+      elsif ($file && -e "$at->[0]/$w") { next }
+      elsif (git($at, 'rev-parse', '-q', '--verify', "$w^{commit}")) { $b = '(detached)' }
+      else { ($b, $was) = (either($now, $w), $ANY) }   # a branch it can't see yet, or a deleted file
+    }
+    $to{ $repo->{id} } = [$at, $b, $was];
+  }
+  # `git switch x || git switch -c x`: it's on x either way.
+  my $same = defined $tried && $tried eq ($new // $w) && $tried !~ /$ANY|\@/;
+  set_branch($st, $_->[0], $where, $same ? ($tried, $ANY) : @$_[1, 2]) for values %to;
+  $st->{settled} = { map { $_ => $st->{on}{$_} } keys %to } if $same;
 }
 
 # ---- following the command ----
+my %funcs;   # name => the bodies it can have (undef: none)
+our $depth = 0;
+# Commands that say yes or no: what follows their && may well not run.
+my $TEST = qr/^!?(?:\[\[?|test)$/;
+my $SURE = qr/^(?:|:|true|echo|printf|pwd|export|set|local|cd|pushd|popd)$/;
+
+# run <tokens> <state>: follow the commands in order.
 sub run {
   my ($tokens, $st) = @_;
-  my (@seg, @stack, $prev, $test, $func);
-  for my $t (@$tokens, ['o', ';']) {
-    if ($t->[0] ne 'o') { push @seg, $t; next }
-    my $op = $t->[1];
+  ask('Too deeply nested to check for main. Split the command, or confirm.') if $depth > 200;
+  local $depth = $depth + 1;
+  my @t = (@$tokens, ['o', ';']);
+  my $outer = delete $st->{pend};
+  my (@seg, @stack, $prev, $name, $sure, $func, $closed, $word, $word_how);
+  $sure = 1;
+  for (my $i = 0; $i < @t; $i++) {
+    if ($t[$i][0] ne 'o') { push @seg, $t[$i]; next }
+    my $op = $t[$i][1];
     if (!@seg && $op eq "\n" && $prev =~ /^(?:&&|\|\||\|&?)$/) { next }
+    my $apart = $op =~ /^(?:\||\|&|&)$/;   # a pipeline's parts and a background job run on their own
+    if ($closed) { merge($st, $closed) if $apart; $closed = undef unless @seg }
+    my %how = (prev => $prev, test => scalar($name =~ $TEST), sure => $sure);
+    ($word, $word_how) = @seg ? (literal($seg[-1]), \%how) : ();   # f, in f() {
+    # f() { ... }: the name is only a name here.
+    pop @seg if @seg && $op eq '(' && $t[$i + 1][0] eq 'o' && $t[$i + 1][1] eq ')';
     if (@seg) {
-      my $maybe = $prev =~ /^\|/ || $op =~ /^(?:\||\|&|&)$/ || ($prev eq '&&' && $test);
-      my $before = $maybe ? copy($st) : undef;
-      my $depth = @stack;
-      $st->{or} = $prev eq '||';
-      $st->{switched} = 0;
+      my $before = $prev =~ /^(?:&&|\|)/ || $apart ? copy($st) : undef;
+      my $open = @stack;
+      $st->{or} = $prev eq '||' ? $st->{tried} : undef;
+      delete @$st{qw(settled tried)};
       $st->{piped} = '' unless $prev =~ /^\|&?$/;
-      my $name = simple($st, \@stack, $func, $prev, $op, @seg);
-      merge($st, $before) if $maybe && @stack <= $depth && !($st->{switched} && $prev eq '||' && $op !~ /^(?:\||\|&|&)$/);
-      $test = $name =~ /^(?:\[\[?|test)$/;
-      $func = 0;
+      $missed = 0;
+      $name = simple($st, \@stack, $func, \%how, $op, \@t, $i, @seg);
+      delete $st->{tried} if $prev =~ /^\|/;   # it may not have been tried at all
+      $func = undef;
+      @seg = ();
+      if (defined(my $to = delete $st->{jump})) { $i = $to; $prev = ';'; $sure = 1; next }
+      maybe($st, $before, \%how, $apart) if $before && @stack == $open;
+      $sure = 0 unless $name =~ $SURE && !$missed;
     }
-    if ($op eq '(') { push @stack, ['(', copy($st)] }
+    list_end($st) if $op !~ /^(?:&&|\|&?|\()$/;
+    $sure = 1, $name = '' if $op !~ /^(?:&&|\(|\))$/;
+    if ($op eq '(') {
+      push @stack, { k => '(', saved => copy($st), how => \%how, word => $word && { name => $word, how => $word_how } };
+      delete $st->{pend};
+    }
     elsif ($op eq ')') {
-      if (@stack && $stack[-1][0] eq '(') { my $out = pop(@stack)->[1]; carry($out, $st); %$st = %$out }
-      $func = 1 if $prev eq '(' && !@seg;
+      # A subshell's directory and variables end with it; the branch it left stays.
+      $func = $stack[-1]{word} if $prev eq '(' && @stack;
+      if (@stack && $stack[-1]{k} eq '(') {
+        my $f = pop @stack;
+        my $out = $f->{saved};
+        $closed = copy($out);
+        carry($out, $st);
+        %$st = %$out;
+        delete $st->{settled};
+        maybe($st, copy($closed), $f->{how}, 0);
+        $sure = 0;
+      }
     }
-    elsif ($op =~ /^;[;&]/) { merge($st, $stack[-1][1]) if @stack }
+    elsif ($op =~ /^;[;&]/ && @stack) { branch_off($st, $stack[-1]) }
     $prev = $op unless $func && $op eq "\n";
-    @seg = ();
   }
+  list_end($st);
+  $st->{pend} = $outer;
+  delete @$st{qw(settled tried)};
+}
+
+# maybe <state> <the one before> <how it was reached> <apart>: allow for a command or group that
+# may not have run.
+sub maybe {
+  my ($st, $before, $how, $apart) = @_;
+  if ($apart || $how->{prev} =~ /^\|/) {
+    my $settled = $apart ? undef : $st->{settled};
+    merge($st, $before);
+    $st->{on} = { %{ $st->{on} }, %$settled } if $settled;
+  }
+  elsif ($how->{prev} eq '&&' && !$how->{sure}) {
+    # The rest of the && list runs only if this did; what comes after it can't know where it stopped.
+    my $p = $st->{pend} || {};
+    my $at = copy($p->{st} || $before);
+    merge($at, $before) if $p->{st};
+    $st->{pend} = { st => $at, test => $p->{test} || $how->{test} };
+  }
+}
+sub list_end {
+  my $st = shift;
+  my $p = delete $st->{pend} or return;
+  # As far as directories go, commands are taken to succeed (`git clone x && cd x`), tests aren't.
+  return merge($st, $p->{st}) if $p->{test};
+  merge_vars($st, $p->{st});
+  merge_on($st, $p->{st});
+}
+# branch_off <state> <if or case>: put this branch's end aside, and start the next from the top.
+sub branch_off {
+  my ($st, $f) = @_;
+  push @{ $f->{ends} }, copy($st);
+  %$st = %{ copy($f->{top} || $f->{saved}) };
+  delete $st->{pend};
 }
 
 my %OPENS = map { $_ => 1 } qw(if while until for select case);
 my %CLOSES = (fi => qr/^if$/, done => qr/^(?:while|until|for|select)$/, esac => qr/^case$/, '}' => qr/^\{/);
 sub literal { my $w = shift; return $w && $w->[0] eq 'w' && @{ $w->[1] } == 2 && $w->[1][1][0] eq 'l' ? $w->[1][1][1] : '' }
 
-# simple: one simple command (or the reserved words around it). Returns its name.
+# simple: one simple command, or the reserved words around it. Returns its name.
 sub simple {
-  my ($st, $stack, $func, $prev, $op, @seg) = @_;
+  my ($st, $stack, $func, $how, $op, $all, $at, @seg) = @_;
   my @docs = grep { $_->[0] =~ /^[hH]$/ } @seg;
-  expand($_->[1], $st) for grep { $_->[0] eq 'r' } @seg;
+  for (grep { $_->[0] eq 'r' } @seg) { $changed = 1 if grep { grep { /$CONFIG_FILE/ } @{ $_->{a} } } expand($_->[1], $st) }
   @seg = grep { $_->[0] eq 'w' } @seg;
+  my $apart = $op =~ /^(?:\||\|&|&)$/;
+  my ($not, $plain) = ('', '');
   while (@seg) {
     my $k = literal($seg[0]);
-    if ($OPENS{$k}) {
-      push @$stack, [$k, copy($st)];
+    if ($OPENS{$k} || $k eq '{') {
+      push @$stack, { k => $k, saved => copy($st), how => $how, from => $at, func => $func, word => $seg[0], ends => [] };
+      delete $st->{pend};
       if ($k =~ /^(?:for|select)$/) {
         my $v = literal($seg[1]);
         my @vals = map { @{ $_->{a} } } map { expand($_->[1], $st) } @seg[3 .. $#seg];
         $st->{vars}{$v} = [@vals && @vals <= 64 ? uniq(@vals) : $ANY] if length $v;
+        $stack->[-1]{var} = { $v => $st->{vars}{$v} };
         return $k;
       }
       if ($k eq 'case') { expand($_->[1], $st) for @seg; return $k }
+      $how = { prev => '', sure => 1 };
     }
-    elsif ($k eq '{') { push @$stack, [$func || $prev =~ /^\|/ ? '{maybe' : '{', copy($st)] }
     elsif ($CLOSES{$k}) {
-      if (@$stack && $stack->[-1][0] =~ $CLOSES{$k}) {
-        my $b = pop @$stack;
-        merge($st, $b->[1]) unless $b->[0] eq '{' && $op !~ /^(?:\||\|&|&)$/;
+      $plain = $k;
+      if (@$stack && $stack->[-1]{k} =~ $CLOSES{$k}) {
+        my $f = $stack->[-1];
+        if ($k eq 'done' && !$f->{again}++) {   # once more, from what the first round left
+          merge($st, $f->{top} || $f->{saved});
+          %{ $st->{vars} } = (%{ $st->{vars} }, %{ $f->{var} || {} });
+          $st->{jump} = $f->{from};
+          return $k;
+        }
+        pop @$stack;
+        list_end($st);
+        if (my $fn = $f->{func}) {   # a function: nothing happens until it's called
+          my ($i) = grep { $all->[$_] == $f->{word} } 0 .. $at;
+          my ($j) = grep { $all->[$_] == $seg[0] } 0 .. $at;
+          my $certain = !@$stack && $depth == 1 && !$apart && $fn->{how}{prev} !~ /^(?:&&|\|)/;
+          $funcs{ $fn->{name} } = [($certain ? () : @{ $funcs{ $fn->{name} } || [undef] }), [@$all[$i + 1 .. $j - 1]]];
+          %$st = %{ $f->{saved} };
+        } else {
+          my $end = copy($st);
+          if ($k ne '}') {
+            my @ends = (@{ $f->{ends} }, $f->{else} ? () : $f->{top} || $f->{saved});
+            merge($st, $_) for @ends;
+          }
+          $st->{pend} = $f->{saved}{pend};
+          maybe($st, copy($f->{saved}), $f->{how}, $apart);
+        }
+        $how = { prev => '', sure => 1 };
       }
     }
-    elsif ($k eq 'else' || $k eq 'elif') { merge($st, $stack->[-1][1]) if @$stack }
-    elsif ($k eq 'function') { shift @seg; $func = 1 }
-    elsif ($k !~ /^(?:then|do|!)$/) { last }
+    elsif ($k eq 'else' || $k eq 'elif') { if (@$stack) { list_end($st); branch_off($st, $stack->[-1]); $stack->[-1]{else} = $k eq 'else' } }
+    elsif ($k =~ /^(?:then|do)$/) { $stack->[-1]{top} = copy($st) if @$stack && $stack->[-1]{k} =~ /^(?:if|while|until)$/ }   # its condition ran
+    elsif ($k eq 'function') { shift @seg; $func = { name => literal($seg[0]), how => $how } }
+    elsif ($k ne '!') { last }
+    $not = '!' if $k eq '!';
     shift @seg;
   }
   my @f = map { expand($_->[1], $st) } @seg;
@@ -738,7 +958,11 @@ sub simple {
   # What `echo ... | sh` would run.
   (my $said = join ' ', map { $_->{a}[0] } @f[1 .. $#f]) =~ s/\\n/\n/g;
   $st->{piped} = join "\n", ($f[0] && $f[0]{a}[0] =~ /^(?:echo|printf)$/ ? $said : ()), @text, ($f[0] && $f[0]{a}[0] =~ /^(?:echo|printf)$/ ? () : $piped);
-  return command($st, [@text, length $piped ? $piped : ()], @f);
+  my $name = command($st, [@text, length $piped ? $piped : ()], @f);
+  delete $st->{tried} if $not;
+  # An if, loop or group, or an x=$( ), fails when what's in it does.
+  $name = $plain || '=' if $name eq '' && ($plain || grep { grep { ref && $_->[0] eq 's' } @{ $_->[1] } } @seg);
+  return $not . $name;
 }
 
 sub assign {
@@ -759,23 +983,36 @@ sub command {
   while (@f && $f[0]{a}[0] =~ $ASSIGN) { $setenv->($f[0]); push @set, shift @f }
   if (!@f) { assign($st, @set); return '' }
   my $name = '';
+  # Another config file, or settings in the environment.
+  $changed = 1 if grep { grep { /^(?:GIT_CONFIG|HOME=|XDG_CONFIG_HOME=)/ } @{ $_->{a} } } @set, $f[0]{a}[0] =~ /^(?:env|export|declare|typeset|sudo)$/ ? @f : ();
   while (@f) {
     my ($cmd) = grep { $_ =~ $GIT } @{ $f[0]{a} };
     $cmd //= $f[0]{a}[0];
     ($name = $cmd) =~ s{.*/}{}s;
     shift @f;
+    if ($funcs{$cmd}) {
+      my %args = map { $_ => $st->{vars}{$_} } 1 .. 9;
+      $st->{vars}{$_} = $f[$_ - 1] ? $f[$_ - 1]{a} : [''] for 1 .. 9;
+      my @after = map { my $in = copy($st); run($_, $in) if $_ && $depth < 20; $in } my @bodies = @{ $funcs{$cmd} };
+      merge($after[0], $_) for @after[1 .. $#after];
+      %$st = %{ $after[0] };
+      $st->{vars}{$_} = $args{$_} || [$ANY] for 1 .. 9;
+      return $name;
+    }
     if ($cmd =~ $GIT) { git_command($st, $env, @f); return $name }
     if ($cmd =~ $SHELL) { shell($st, $env, $stdin, @f); return $name }
     if ($name =~ /^(?:cd|pushd|popd)$/) { change_dir($st, $name, @f); return $name }
     if ($name =~ /^(?:export|declare|typeset|local|readonly)$/) { assign($st, @f); return $name }
     if ($name eq 'unset') { delete $st->{vars}{ $_->{a}[0] } for @f; return $name }
     if ($name eq 'read' || $name eq 'mapfile') { $st->{vars}{ $_->{a}[0] } = [$ANY] for @f; return $name }
+    if ($name eq 'trap') { run(lex($f[0]{a}[0]), copy($st)) if @f > 1; return $name }
     if ($name eq 'eval') { run(lex(join ' ', map { $_->{a}[0] } @f), $st); return $name }
     if ($name eq 'watch') {
       shift @f while @f && $f[0]{a}[0] =~ /^-/ && ($f[0]{a}[0] !~ /^-n$/ || splice(@f, 1, 1));
       my $in = copy($st);
       run(lex(join ' ', map { $_->{a}[0] } @f), $in); carry($st, $in); return $name;
     }
+    if ($name !~ /^(?:cat|less|head|tail|ls|diff|wc|stat|echo|printf|test|\[\[?|\w*grep|rg|gh)$/ && grep { grep { /$CONFIG_FILE/ } @{ $_->{a} } } @f) { $changed = 1 }
     return $name unless $name =~ /^(?:env|sudo|doas|command|builtin|exec|nohup|time|timeout|nice|ionice|stdbuf|setsid|caffeinate|xargs|find)$/;
     # A wrapper: on to the next command it could run, past its options and their values.
     my @start;
@@ -833,7 +1070,11 @@ sub change_dir {
   ask('Too many directories to check for main. Split the command, or confirm.') if @to > 200;
 }
 
-run(lex($command), { dirs => [$base], prev => [$base], pushed => [], vars => {}, sw => {}, last => '', piped => '' });
+for (1, 0) {
+  $looking = $_;
+  %funcs = ();
+  run(lex($command), { dirs => [$base], prev => [$base], pushed => [], vars => {}, on => {}, piped => '' });
+}
 PERL
 
 # judge: one line, the reason to ask or nothing. Runs in a subshell and lets go of the hook's
@@ -851,7 +1092,11 @@ judge() {
     reason="On $hit. Commit on a branch instead (<type>/<short-description>), or confirm."
   else
     ((SECONDS < 4)) || return
-    reason=$(printf '%s\0%s' "$base" "$command" | perl -e "$reader") || return
+    # A reader that breaks off has checked nothing. Without perl (127) there's no guard at all.
+    reason=$(printf '%s\0%s' "$base" "$command" | perl -e "$reader") || {
+      [[ $? != 127 ]] || return
+      reason="Couldn't check this command for main. Split it, or confirm."
+    }
   fi
   printf '%s\n' "${reason//$'\n'/ }"
 }

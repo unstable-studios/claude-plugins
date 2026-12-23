@@ -51,27 +51,36 @@ it in order:
   `main` or `master`, and before a push that updates or deletes it (`HEAD:main`, `+main`, a glob,
   `--all`, an upstream that is `main`). Silent on `main`: `--abort`, `--quit`,
   `cherry-pick -n`, `merge --ff-only origin/main`, and `git pull` only when it can do nothing but
-  fast-forward (`--ff-only`, or `main` from its own remote copy with no local commits). `-c`,
-  `--config-env`, a config, remote or upstream change in the command, or `mergeOptions` in the
-  repo's config drops that, so the pull asks.
+  fast-forward (`--ff-only`, or `main` from its own remote copy with no local commits).
 - The repo is the one the command runs in: `cd`, `pushd`, `git -C`, `--git-dir`, `GIT_DIR`,
   `env --chdir` and `sudo -D` count, with variables the command sets itself. The branch is the
-  one there, or the one an earlier `git switch` or `checkout` in the command left, also from a
-  subshell or `$( )`.
+  one there, or the one the command left it on: `switch`, `checkout`, `branch -m`,
+  `symbolic-ref HEAD`, `rebase <upstream> <branch>` and `stash branch` count, also in a subshell,
+  `$( )` or function.
 - It reads `$( )`, backticks, `sh -c`, `eval`, `watch`, `xargs`, `find -exec`,
   `git submodule foreach`, `-c alias.x=` and scripts fed to a shell on stdin. Quoted text and
   here-document bodies are only text.
-- Commands are taken to succeed. A `cd` or `switch` that may not run (after `||` or `test … &&`,
-  in an `if`, loop or pipeline) leaves the old directory or branch possible too, and any
-  possible `main` asks.
-- It asks when it can't read the branch a push names (`HEAD:$B`) or a `switch` before a commit goes
-  to, if that could be `main`.
-- Silent, so left to auto mode: a commit in a directory named by a variable it can't read,
-  aliases from git config, scripts and programs that run git themselves (`make`,
-  `ssh host git push`), `git rebase`, `reset`, `branch -f` and `update-ref`, a repo cloned earlier
-  in the same command, and a hook that crashes.
+- **Which branch it's on can be unknown, and unknown asks** if one of the possible branches is
+  `main`. It's unknown after a switch that may not have run (after `||`, in an `if`, loop,
+  pipeline or background job, or after `&&` once that list has ended) or to a name it can't read.
+  So from `main`, `make && git switch -c fix/x && git commit` is silent, but with the commit on
+  the next line it asks: if `make` fails, the commit lands on `main`. `echo`, `export` and a `cd`
+  to a folder that exists don't count as able to fail. The same goes for directories, except that
+  `x && cd y` is taken to succeed unless `x` is a `test`.
+- **Where a push goes can be unknown, and unknown asks.** It's unknown when anything in the command
+  changes a push, pull, merge, branch, remote, rebase, url or include setting (`-c`, `git config`,
+  `GIT_CONFIG_*`, `HOME=`, a write to a git config file), a remote or an upstream. `src:dst` always
+  says where it goes, so `git push origin HEAD:feat/x` stays silent. Otherwise the repo's
+  `push.default` (`matching` and `upstream` too), `remote.<name>.push` and `mirror` are followed.
+  With such a change a pull on `main` asks as well.
+- Silent, so left to auto mode: a commit in a directory named by a variable it can't read, a
+  switch or `cd` that runs and fails, aliases from git config, scripts and programs that run git
+  themselves (`make`, `gh`, `ssh host git push`), `git rebase`, `reset`, `branch -f`,
+  `update-ref` and `fetch origin x:main`, and a repo cloned or worktree added earlier in the same
+  command.
 - git is asked once per repo, not once per command. A check that isn't done in 3 s asks, since past
-  the hook's 5 s timeout the command would go through.
+  the hook's 5 s timeout the command would go through. So does one that breaks off. Without `jq`
+  or `perl` there's no check.
 
 `post-edit-lint` runs a project's own `node_modules/.bin/eslint`, whose `eslint.config.*` is
 JavaScript, without a permission prompt, so it only does that for files inside the session's

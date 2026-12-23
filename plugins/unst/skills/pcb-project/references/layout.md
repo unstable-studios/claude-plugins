@@ -21,6 +21,17 @@ are optional: a small board can be placed and routed in KiCad.
   and all tracks except those on `HAND_NETS`. A `regen-pcb` rebuilds the board,
   so expect it to delete everything.
 
+## Castellated edges
+
+Settle these at placement; `make fab` refuses a board that gets them wrong:
+
+- Set the pad property "Castellated pad" on each plated hole on the edge.
+- Run the board edge through the hole, at least 0.127 mm (5 mil) into it.
+
+OSH Park doesn't fully support castellations. "Files for OSH Park" in the
+[fab README](https://github.com/unstable-studios/pcb-gen/blob/main/template/hardware/fab/README.md)
+has the limits. Tell Mike before the design depends on them.
+
 ## Autoroute the bulk
 
 The order that worked, with Freerouting in Docker:
@@ -78,6 +89,8 @@ Then leave the `.kicad_pcb` alone until he says he is done.
    and vias. So a rerun deletes any GND tracks and vias he routed by hand, and
    his pours: tell him that, and don't rerun without asking him.
 2. Set `ROUTED := 1` in the board's Makefile, above the include. `make check`
-   now runs the full DRC.
-3. Go through the hand-routing list against the board, and delete what is done.
-4. Changes from here are edits in KiCad, not reruns.
+   now runs the full DRC, and the board's releases get gerbers.
+3. Run `make fab`. It refuses problems the DRC doesn't show, such as zones whose
+   saved fill is old. Give Mike anything that needs KiCad as a list.
+4. Go through the hand-routing list against the board, and delete what is done.
+5. Changes from here are edits in KiCad, not reruns.

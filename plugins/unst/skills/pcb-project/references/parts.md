@@ -29,9 +29,9 @@ reached, list the part as unchecked. Never fill in a number from memory.
 - `make parts` writes Manufacturer, MPN and Supplier into the schematic and
   the board. Never type them in KiCad. Close KiCad first, and don't run it
   while Mike is routing: it writes the `.kicad_pcb` too.
-- Rows are matched on Value and Footprint together, and with two rows for
-  the same pair the last one wins without a warning. Put what sets a part
-  apart in its Value: `10uF 50V`, not `10uF`.
+- Rows are matched on Value and Footprint together, and two rows for the same
+  pair stop `make parts` and `make check`. Put what sets a part apart in its
+  Value: `10uF 50V`, not `10uF`.
 - An MPN of `-` means nothing to buy, such as a net tie. An empty one stops
   `make order`.
 - `make check` includes the parts check once `parts.csv` has a row.
@@ -71,7 +71,6 @@ Mike exports the priced list from BOM Manager. Read it back with:
 python3 tools/import_prices.py <export.csv> hardware/<board>/parts.csv hardware/<board>/extras.csv
 ```
 
-- Leave out a parts list that has only its header row: the script fails on it.
 - Prices are per order unit, so a part sold in packs needs the pack price.
 - It prints the parts the export had no price for. Those usually have no
   stock or no match, so look at each one.

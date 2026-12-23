@@ -23,9 +23,11 @@ file is public: no project names, clients or prices.
 
 - **Library footprints can break the fab's rules.** Thermal vias drilled
   smaller than the fab's minimum, and fine-pitch pads closer than its minimum
-  gap, have both come from KiCad's own library. Copy the footprint to
-  `hardware/lib/`, fix it there, and record the edit in that folder's README.
-  Don't loosen the rule.
+  gap, have both come from KiCad's own library. The ESP32-WROOM ones have
+  0.2 mm vias, and OSH Park's minimum hole is 0.254 mm. Copy the footprint to
+  `hardware/lib/` under its own name and fix it there. Use the copy in the
+  schematic, on the board and in `parts.csv`, and record the edit in that
+  folder's README. Don't loosen the rule.
 
 ## Generated files
 

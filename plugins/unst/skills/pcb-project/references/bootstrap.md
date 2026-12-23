@@ -8,22 +8,14 @@ ruleset).
 ## Check the machine
 
 ```bash
-kicad-cli version                    # must be 10.x; every check needs it
-uvx copier --version
+python3 template/tools/doctor.py    # in an up-to-date pcb-gen checkout
 gh auth status
 doppler projects >/dev/null && echo "doppler ok"
-rsvg-convert --version               # make images
-docker info >/dev/null && echo "docker ok"    # Freerouting only
-"${KICAD_PY:-python3}" -c 'import pcbnew'     # placement and routing scripts only
 ```
 
-`KICAD_PY` is KiCad's own Python. On macOS:
-`/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3`.
-On Linux it is usually `python3`.
-
-Missing on macOS: `brew install --cask kicad`, `brew install librsvg`. On
-Ubuntu: `ppa:kicad/kicad-10.0-releases`, `librsvg2-bin`. Without KiCad 10,
-stop. The rest only block the step they're for.
+The doctor prints the fix for anything missing. On an `error` line, stop. A
+`warning` only blocks the step it names. In a board repo it is
+`make -C hardware/<board> doctor`.
 
 ## Render
 
@@ -92,8 +84,9 @@ gh variable list --env release --json name -q '.[].name'
 ```
 
 Add no branch ruleset and no required checks. The org ruleset requires a pull
-request but no approval, and a rendered repo's CI doesn't run `make check` yet
-(pcb-gen #6), so green CI says nothing about the board. Before a merge, run
+request but no approval. CI runs `make check` on every board when a PR touches
+`hardware/` or `tools/`, but a red check doesn't block the merge, so look at it
+first. In a repo without `.github/workflows/check.yml`, run
 `make -C hardware/<board> check` locally on the PR's head for every board it
 touches, and put the result in the PR.
 

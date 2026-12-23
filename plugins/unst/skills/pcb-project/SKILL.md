@@ -14,6 +14,16 @@ The rules here come from two board repos that predate the template. The
 template passes its own CI. If you are the first to bootstrap a real board
 from it, expect gaps, and fix them in `pcb-gen`.
 
+This skill describes `pcb-gen` after v0.1.1. If `tools/board.mk` in a board
+repo has no `fab:` target, it was rendered from v0.1.1 or older, as a new repo
+also is until the next release. It can't produce board files to order from. It
+also lacks `make doctor`, `make check` in CI and inner-layer images. `make
+parts` doesn't notice a repeated row in `parts.csv`, and `import_prices.py`
+fails on a list with only a header. Once
+`pcb-gen` has a newer release, run `uvx copier update --defaults` there on a
+branch, and add what's new in the template's CLAUDE.md to the repo's own, which
+the update leaves alone.
+
 ## Order of work
 
 One GitHub issue per step, a milestone per phase.
@@ -31,10 +41,11 @@ One GitHub issue per step, a milestone per phase.
 7. **Routing** (`references/layout.md`): autoroute the bulk, list the rest.
 8. **Mike's hand work** in KiCad.
 9. **Full DRC joins the checks**: set `ROUTED := 1` in the board's Makefile,
-   above the include, and get `make check` clean.
-10. **Order**, by Mike or with his go-ahead. `make order` covers the parts. No
-    target produces the board files for the fab yet (pcb-gen #7): see "Version
-    on the board" in `references/rendering.md`.
+   above the include, and get `make check` and `make fab` clean. Without that
+   line, the board's release comes without gerbers.
+10. **Order**, by Mike or with his go-ahead. `make order` covers the parts.
+    Order boards only from the files on the GitHub release: see "Files for the
+    fab" in `references/rendering.md`.
 11. **Bring-up**, from a written procedure: what to measure, in what order,
     and the expected value, starting with the rails before anything that
     can be damaged is connected. Write it before the boards arrive.
@@ -68,7 +79,7 @@ Put each to him as a question with a recommendation. Don't assume.
   bootstrap them; after that, edit the files, not the generator.
 - Never write to the `.kicad_pcb` while Mike is routing. `make parts`,
   `tools/fill_zones.py` and every routing step write to it. `make check`,
-  `drc` and `images` only read the saved file.
+  `drc`, `images` and `fab` only read the saved file.
 - Fetch the datasheet and cite it (part, revision, section, URL). Never size
   a part from a distributor listing. Show worst-case arithmetic, and say
   when a number is an estimate.
@@ -81,8 +92,9 @@ Put each to him as a question with a recommendation. Don't assume.
 - Fix a shared tool in `pcb-gen`, release it, then run
   `uvx copier update --defaults` in the board repo. Never patch `tools/` or
   `hardware/fab/` in place.
-- Run `make check` locally before a merge. A rendered repo's CI doesn't run it
-  yet (pcb-gen #6), so don't rely on green CI.
+- `make check` passes on every board before a merge. CI runs it, but no ruleset
+  requires it, so look at the result. In a repo without
+  `.github/workflows/check.yml`, run it locally.
 
 ## References
 
@@ -92,8 +104,8 @@ Load the one the step needs:
   rulesets, labels, the first PR, adding a board later.
 - `references/parts.md`: where parts come from, what to check per part,
   `parts.csv`, the order and prices.
-- `references/rendering.md`: which output answers which question, and what
-  the images leave out.
+- `references/rendering.md`: which output answers which question, what the
+  images leave out, and the files for the fab.
 - `references/layout.md`: placement, the autoroute pipeline, what to leave
   for hand routing and how to list it.
 - `references/lessons.md`: specific mistakes already caught once. Read it

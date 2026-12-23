@@ -20,6 +20,7 @@ These apply in every project. A project's own CLAUDE.md takes precedence.
 
 - Fetch live docs for any API, spec or datasheet the work depends on; don't rely on recollection. Cite the URL.
 - No backwards compatibility: when renaming or replacing something, change every caller and delete the old one. No aliases, shims or re-exports.
+- A field, setting, enum value or variant added alongside others appears wherever they do, or the change says why not. Prefer one list that the rest derive from over parallel lists.
 - Fix build, lint and runtime warnings when they appear, including major-version bumps for deprecations.
 - Update every doc that mentions a changed thing (README, CLAUDE.md, runbooks) in the same change; skip docs for self-explanatory code.
 - Remote hosts: reuse one SSH connection (ControlMaster) and poll no faster than every 15–20 s; some hosts rate-limit port 22.

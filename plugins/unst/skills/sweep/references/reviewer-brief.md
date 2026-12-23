@@ -30,7 +30,9 @@ file format or a CLI, search the user's other repos (`ghq list -p`, plus the dot
 `~/.local/share/chezmoi`) for callers and say which break.
 
 Look for: `<the risks specific to this change: races, data loss, security, accessibility, copy
-against the `unst:ui-copy` skill, docs that no longer match, tests that can't fail>`.
+against the `unst:ui-copy` skill, docs that no longer match, tests that can't fail; when it adds
+to a model, each place a sibling field, setting, enum value or variant is listed or handled and
+the new one isn't>`.
 
 Return: the head SHA you reviewed, then "CLEAR" or a numbered list of findings with file:line,
 defect, a concrete failure scenario, and severity (blocking / nit).

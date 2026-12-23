@@ -87,10 +87,161 @@ git commit -m x" "here-string is not a heredoc" ask
 g "$T/main" 'echo $((1<<n))
 git push' "arithmetic shift is not a heredoc" ask
 g "$T/feat" "git --git-dir $T/main/.git --work-tree $T/main commit -m x" "--git-dir of a main repo asks" ask
-g "$T/main" "git --work-tree=$T/feat commit -m x" "--work-tree= of a branch checkout is silent" silent
+g "$T/main" "git --work-tree=$T/feat commit -m x" "--work-tree= doesn't move the commit off main" ask
 g "$T/feat" "pushd $T/main && git commit -m x" "pushd to main asks" ask
 g "$T/main" "git push origin \\
   feat/x" "continued refspec is read" silent
+
+# Every form of #6 and #24 naming another checkout (@T@/@R@): from a branch it asks when that one
+# is on main, from main it's silent when that one is on a branch.
+mkdir -p "$T/a b"
+repo "$T/a b/main" main
+repo "$T/a b/feat" feat/x
+git -C "$T/main" worktree add -q -b feat/wt "$T/wt-feat"
+git -C "$T/feat" worktree add -q -b main "$T/wt-main"
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  f=${f//@T@/$T}
+  g "$T/feat" "${f//@R@/main}" "to main: $f" ask
+  g "$T/main" "${f//@R@/feat}" "to a branch: $f" silent
+done <<'FORMS'
+/usr/bin/git -C @T@/@R@ commit -m x
+git --no-pager -C @T@/@R@ commit -m x
+git -c user.name=t -p -C @T@/@R@ push origin HEAD
+git -c "user.name=A B" -C @T@/@R@ commit -m x
+git -C @T@ -C @R@ commit -m x
+git -C ../@R@ commit -m x
+git -C "@T@/a b/@R@" commit -m x
+cd "@T@/a b/@R@" && git commit -m x
+cd @T@ && cd @R@; git push
+(cd @T@/@R@ && git commit -m x)
+git --git-dir=@T@/@R@/.git commit -m x
+git --git-dir @T@/@R@/.git push
+GIT_DIR=@T@/@R@/.git git commit -m x
+export GIT_DIR=@T@/@R@/.git; git commit -m x
+cd @T@; GIT_DIR=@R@/.git git commit -m x
+env --chdir=@T@/@R@ git commit -m x
+/usr/bin/env -u FOO -C @T@/@R@ git commit -m x
+sudo -D @T@/@R@ git commit -m x
+sudo -u me --chdir=@T@/@R@ git push
+D=@T@/@R@; cd "$D" && git commit -m x
+D=@T@/@R@; git -C "$D" push origin HEAD
+D="$(cd @T@/@R@ && pwd)"; git -C "$D" push origin HEAD
+D="$(git -C @T@/@R@ rev-parse --show-toplevel)"; cd "$D" && git commit -m x
+dash -c 'git -C @T@/@R@ commit -m x'
+G="git -C @T@/@R@"; $G commit -m x
+for r in @R@; do git -C "@T@/$r" commit -m x; done
+echo "$(git -C @T@/@R@ commit -m "a b")"
+x=`git -C @T@/@R@ push`
+echo $(( $(git -C @T@/@R@ push; echo 0) + 0 ))
+bash -c "cd @T@/@R@ && git commit -m x"
+bash -ec 'cd "$1" && git push' _ @T@/@R@
+xargs -I{} sh -c 'git -C @T@/@R@ commit -m {}'
+find . -name x -exec sh -c 'git -C @T@/@R@ push' \;
+find . -name x -exec git -C @T@/@R@ commit -m x \;
+eval "cd @T@/@R@; git commit -m x"
+watch -n 5 "git -C @T@/@R@ push"
+su -c "git -C @T@/@R@ commit -m x"
+bash <<< "git -C @T@/@R@ commit -m x"
+printf 'cd @T@/@R@\ngit push\n' | sh
+git -C @T@/@R@ -c alias.ci=commit ci -m x
+git -C @T@/@R@ submodule foreach 'git commit -m x'
+'git' -C @T@/@R@ "commit" -m x
+FORMS
+g "$T/feat" "git -C $T/wt-main commit -m x" "a worktree on main asks" ask
+g "$T/feat" "git --git-dir=$T/wt-main/.git commit -m x" "--git-dir of a worktree on main asks" ask
+g "$T/main" "git -C $T/wt-feat commit -m x" "a worktree on a branch is silent" silent
+g "$T/main" "cd $T/wt-feat && git commit -m x && git push -u origin HEAD" "work in a worktree is silent" silent
+g "$T/main" "$(printf 'git -C %s \\\n  commit -m x' "$T/feat")" "a continued command is read" silent
+g "$T/feat" "$(printf "bash -s <<'EOF'\ncd %s/main\ngit commit -m x\nEOF" "$T")" "a here-document fed to a shell asks" ask
+g "$T/feat" "$(printf 'cat <<EOF\n$(git -C %s/main push)\nEOF' "$T")" "\$( ) in a here-document asks" ask
+g "$T/main" "$(printf "cat <<'EOF'\n\$(git push)\nEOF")" "\$( ) in a quoted here-document is text" silent
+
+# The other commands that write to the branch.
+for c in 'merge feat/x' 'merge --ff-only feat/x' 'cherry-pick abc' 'revert HEAD' 'am x.patch' 'pull' 'pull --rebase' 'pull origin feat/x' 'subtree pull --prefix x o r'; do
+  g "$T/main" "git $c" "git $c on main asks" ask
+  g "$T/feat" "git $c" "git $c on a branch is silent" silent
+done
+for c in 'merge --abort' 'cherry-pick --abort' 'am --quit' 'cherry-pick -n abc' 'merge --ff-only origin/main' 'pull --ff-only'; do
+  g "$T/main" "git $c" "git $c on main is silent" silent
+done
+g "$T/feat" "git switch main && git merge --ff-only feat/x && git push" "switch to main, merge and push asks" ask
+g "$T/feat" "git checkout main && git pull --ff-only && git branch -d feat/x && git push origin --delete feat/x" "cleanup after a merge is silent" silent
+# A pull of main that can only fast-forward doesn't make a commit; with a local one it can.
+git clone -q "$T/main" "$T/clone"
+g "$T/clone" "git pull -q" "pull of main with nothing local is silent" silent
+g "$T/clone" "git pull origin main" "pull origin main with nothing local is silent" silent
+g "$T/clone" "git pull --no-ff" "pull --no-ff asks" ask
+git -C "$T/clone" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m local
+g "$T/clone" "git pull -q" "pull of main with a local commit asks" ask
+
+# Pushes that name main, wherever they run.
+for c in 'HEAD:main' '+HEAD:refs/heads/main' '+main' 'main' 'master' 'HEAD:heads/main' ':main' 'feat/x main' "'refs/heads/*:refs/heads/*'" ':' '"$(git rev-parse --abbrev-ref origin/HEAD | cut -d/ -f2)"' 'HEAD:$B'; do
+  g "$T/feat" "git push origin $c" "push $c asks" ask
+done
+for c in 'HEAD' 'feat/x' 'HEAD:feat/x' '+feat/x' ':feat/old' 'v1.0.0' 'HEAD:feat/$B' 'main:feat/copy' "'refs/tags/*'" '"$(git branch --show-current)"' 'HEAD:$(git rev-parse --abbrev-ref HEAD 2>/dev/null)'; do
+  g "$T/feat" "git push -u origin $c" "push $c on a branch is silent" silent
+done
+g "$T/feat" "cd \$W && git push origin main" "push main from an unknown directory asks" ask
+g "$T/feat" "git push -o ci.skip --all origin" "push -o value --all asks" ask
+g "$T/feat" "B=main; git push origin \$B" "push of a variable set to main asks" ask
+g "$T/feat" "for b in feat/a main; do git push origin \$b; done" "push loop with main asks" ask
+g "$T/main" "for b in feat/a feat/b; do git push origin \$b; done" "push loop of branches is silent" silent
+g "$T/main" 'git push origin "$(git branch --show-current)"' "push \$(show-current) on main asks" ask
+g "$T/main" "git -C $T/feat push origin \"\$(git branch --show-current)\"" "push \$(show-current) of another checkout asks" ask
+g "$T/main" "git -C $T/feat push origin \"\$(git -C $T/feat branch --show-current)\"" "push \$(-C show-current) is silent" silent
+repo "$T/up" feat/u
+git -C "$T/up" remote add origin "$T/main"
+git -C "$T/up" update-ref refs/remotes/origin/main HEAD
+git -C "$T/up" config branch.feat/u.remote origin
+git -C "$T/up" config branch.feat/u.merge refs/heads/main
+git -C "$T/up" config push.default upstream
+g "$T/up" "git push" "push with main as the upstream asks" ask
+g "$T/up" "git push origin feat/u" "push of a branch with main as the upstream asks" ask
+g "$T/up" "git push origin HEAD" "push HEAD ignores the upstream" silent
+
+# Which branch: a switch counts for the whole repo, and one that may not run adds to it.
+mkdir -p "$T/feat/sub" "$T/main/sub"
+g "$T/feat" "git switch main && cd sub && git commit -m x" "switch to main, then cd in the repo asks" ask
+g "$T/feat" "git checkout -B main origin/main && git commit -m x" "checkout -B main asks" ask
+g "$T/feat" 'git switch "$(gh repo view -q .defaultBranchRef.name)" && git merge feat/x' "switch to an unreadable branch, then merge asks" ask
+g "$T/feat" 'git switch "$B"' "switch to an unreadable branch alone is silent" silent
+g "$T/main" 'git switch -c "fix/$(date +%s)" && git commit -m x' "a new branch named with a \$( ) is silent" silent
+g "$T/main" "git switch nope 2>/dev/null || git switch -c nope; git commit -m x" "switch or create is silent" silent
+g "$T/main" "for r in $T/main; do git -C \$r switch -c fix/y && git -C \$r commit -m x; done" "switch and commit in a loop is silent" silent
+# Which directory: a cd that may not run leaves the old one possible.
+for c in "test -n \"\$CI\" && cd $T/feat; git commit -m x" "cd $T/main || cd $T/feat; git commit -m x" "(cd $T/feat && git status); git commit -m x" \
+  "if true; then cd $T/feat; fi; git commit -m x" "case x in y) cd $T/feat ;; esac; git commit -m x" "cd $T/feat | cat; git commit -m x" \
+  "cd $T/feat & git commit -m x" "f() { cd $T/feat; }; git commit -m x" "cd $T/feat; cd -; git commit -m x" "bash -c 'cd $T/feat'; git commit -m x"; do
+  g "$T/main" "$c" "still on main: ${c//$T\//}" ask
+done
+g "$T/main" "cd $T/feat || exit 1; git commit -m x" "cd or exit is silent" silent
+g "$T/main" "pushd $T/feat && git commit -m x && popd" "pushd, commit, popd is silent" silent
+
+# Text that only mentions git.
+for c in 'echo "git commit -m x"' "printf '%s' 'git push origin main'" 'git status # then git commit' 'git log --grep commit' \
+  'gh issue create --title "guard: git push origin main" --body "$(cat f)"' "grep -c 'git push' README.md" 'git log --oneline main..HEAD -- commit' \
+  "$(printf 'cat <<EOF\ngit commit -m x\nEOF')" "$(printf "gh pr create --body \"\$(cat <<'EOF'\nIt's (a git push origin main\nEOF\n)\"")"; do
+  g "$T/main" "$c" "only text: $c" silent
+done
+g "$T/feat" "$(printf "git commit -m \"\$(cat <<'EOF'\nfix: don't git push origin main\n\n- cd %s/main; git commit\nEOF\n)\" && git push -u origin HEAD" "$T")" "a here-document commit message is silent" silent
+g "$T/main" "$(printf "# don't\ngit commit -m 'x'")" "an apostrophe in a comment hides nothing" ask
+g "$T/feat" 'command -v git >/dev/null && git' "git without a subcommand is silent" silent
+
+flat='git push'; for ((i = 0; i < 120; i++)); do flat="echo \$(true); $flat"; done
+g "$T/feat" "$flat" "120 substitutions and a push on a branch is silent" silent
+# The reason names the command.
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd 'git merge feat/x')"
+contains "guard: the reason names the command and branch" "$(jq -r .hookSpecificOutput.permissionDecisionReason <<<"$OUT")" "This git merge writes to main."
+# The input's cwd wins over the hook's own directory.
+in_dir "$T/feat" hook guard-main-branch.sh "$(jq -cn --arg d "$T/main" '{cwd: $d, tool_input: {command: "git commit -m x"}}')"
+check "guard: uses the input's cwd" "$(decision)" ask
+# Long commands finish well inside the hook's 5 s timeout, after which it lets them through.
+# The JSON is built from stdin: Linux caps one argument at 128 KB.
+long() { json="$(jq -Rsc '{tool_input: {command: .}}')"; s=$SECONDS; in_dir "$T/main" hook guard-main-branch.sh "$json"; check "guard: $1 asks in time" "$(decision):$(( SECONDS - s <= 2 ))" ask:1; }
+long "a 300 KB here-document" < <(echo "cat > f <<'EOF'"; for ((i = 0; i < 4000; i++)); do echo "- line $i: commit and push the \"git\" change (it's quoted) with \$vars and \`code\`"; done; echo EOF; echo 'git commit -m x')
+long "a run of cds" < <(for ((i = 0; i < 60; i++)); do echo "cd . && cd ./sub && cd .. && git -C sub status; true || cd sub"; done; echo 'git commit -m x')
+long "100 nested substitutions" < <(for ((i = 0; i < 100; i++)); do printf 'echo $('; done; printf 'git commit -m x'; for ((i = 0; i < 100; i++)); do printf ')'; done)
 
 # ---- nudge-speckit ----
 # nudge_ctx: the additionalContext of the one PreToolUse JSON object in OUT (stdout and

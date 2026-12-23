@@ -25,7 +25,8 @@ Or in settings, with `extraKnownMarketplaces` and `enabledPlugins`:
 ```
 
 `plugin.json` sets `version`, so installs stay on a release until the next one; update with
-`claude plugin update unst@unstable-studios`. The hook scripts need `bash`, `git` and `jq`.
+`claude plugin update unst@unstable-studios`. The hook scripts need `bash`, `git`, `jq` and
+`perl`.
 
 ## What's in `unst`
 
@@ -34,12 +35,34 @@ Or in settings, with `extraKnownMarketplaces` and `enabledPlugins`:
 | Skills | `apple-app`, `coding-rules`, `deck-copy`, `new-repo`, `next`, `pr`, `reviews`, `sweep`, `ui-copy` |
 | Conventions | `skills/conventions/SKILL.md`, added to the context of every session (`SessionStart`) and subagent (`SubagentStart`) |
 | Agents | `architect`, `debugger`, `docs`, `refactorer`, `reviewer`, `security`, `tester`, `ux-reviewer` |
-| Hooks | `guard-main-branch` (asks before a commit or push on `main`/`master`, judged in the directory and branch each git command targets: `cd`, `git -C`, an earlier `checkout`/`switch`, named push refspecs), `nudge-speckit` (once per session) and `nudge-echo-libs` (advisory context for Claude before an edit; silent when `CI` is set), `post-edit-lint` (fixes the edited file before Claude's next step, each fixer stopped 7 s after the hook starts; see below), `session-conventions` |
+| Hooks | `guard-main-branch` (asks before a command commits to, merges into or pushes `main`/`master`, judged in the repo and branch each git command targets; see below), `nudge-speckit` (once per session) and `nudge-echo-libs` (advisory context for Claude before an edit; silent when `CI` is set), `post-edit-lint` (fixes the edited file before Claude's next step, each fixer stopped 7 s after the hook starts; see below), `session-conventions` |
 | MCP | `cloudflare`: Cloudflare's API server, read-only through its token |
 
 File-specific rules (frontend, Node, Cloudflare, GitHub Actions) aren't in the plugin. Plugins
 have no rules component, and skills with `paths` globs didn't load on matching files in an eval,
 so the rules stay in the dotfiles' `~/.claude/rules`.
+
+`guard-main-branch` reads a Bash command as the shell would and follows it in order:
+
+- It asks before `git commit`, `merge`, `cherry-pick`, `revert`, `am`, `pull` or `subtree` on
+  `main` or `master`, and before a push that updates or deletes it (`HEAD:main`, `+main`, a glob,
+  `--all`, an upstream that is `main`). Silent on `main`: `--abort`, `--quit`,
+  `cherry-pick -n`, `merge --ff-only origin/main`, and a pull that can only fast-forward
+  (`--ff-only`, or no local commits on `main`).
+- The repo is the one the command runs in: `cd`, `pushd`, `git -C`, `--git-dir`, `GIT_DIR`,
+  `env --chdir` and `sudo -D` count, with variables the command sets itself. The branch is the
+  one there, or the one an earlier `git switch` or `checkout` in the command left.
+- It reads `$( )`, backticks, `sh -c`, `eval`, `watch`, `xargs`, `find -exec`,
+  `git submodule foreach`, `-c alias.x=` and scripts fed to a shell on stdin. Quoted text and
+  here-document bodies are only text.
+- Commands are taken to succeed. A `cd` or `switch` that may not run (after `||` or `test … &&`,
+  in an `if`, loop, subshell or pipeline) leaves the old directory or branch possible too, and any
+  possible `main` asks.
+- It asks when it can't read the branch a push names (`HEAD:$B`) or a `switch` before a commit goes
+  to, if that could be `main`. A directory in a variable it can't read is left to auto mode.
+- Not covered: aliases from git config, scripts and programs that run git themselves (`make`,
+  `ssh host git push`), `git rebase`, `reset`, `branch -f` and `update-ref`, a repo cloned earlier
+  in the same command, and a hook that crashes or runs past its 5 s timeout.
 
 `post-edit-lint` runs a project's own `node_modules/.bin/eslint`, whose `eslint.config.*` is
 JavaScript, without a permission prompt, so it only does that for files inside the session's
@@ -112,7 +135,7 @@ sign-in, which could grant write access.
 ## Tests
 
 - `bash tests/run.sh` runs the shell tests (`tests/*.test.sh`) for the hook scripts,
-  `hooks/hooks.json`, `.mcp.json` and `cf-mcp-headers`. They need `bash`, `git` and `jq`.
+  `hooks/hooks.json`, `.mcp.json` and `cf-mcp-headers`. They need `bash`, `git`, `jq` and `perl`.
 - `claude plugin validate .` and `claude plugin validate ./plugins/unst` check the
   marketplace and the plugin. They need no credentials.
 - CI runs both on every PR, plus `shellcheck --severity=warning`.

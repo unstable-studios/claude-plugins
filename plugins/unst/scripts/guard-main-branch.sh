@@ -15,25 +15,16 @@
 #
 # Needs jq and perl (core modules only). bash 3.2 (macOS): no associative arrays, and no
 # `set -u` (an empty "${a[@]}" is unbound). Never blocks on its own failure: any error exits 0
-# with no output.
+# with no output. Running out of time isn't one: the hook's 5 s timeout would let the command
+# through, so it asks after 3.
 set -o pipefail
 
 input=$(cat 2>/dev/null) || exit 0
-command=$(jq -r '.tool_input.command // ""' <<<"$input" 2>/dev/null) || exit 0
-base=$(jq -r '.cwd // ""' <<<"$input" 2>/dev/null) || base=""
-[[ -n "$base" && -d "$base" ]] || base=$PWD
-# Cheap exit for the common case (`g""it` and a continued `gi\` still have the letters).
-case "$command" in *g*i*t*) ;; *) exit 0 ;; esac
-ask() { # ask <reason>
-  jq -cn --arg r "$1" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $r}}' 2>/dev/null
-  exit 0
-}
 
 # ---- first reading ----
 # It judges each `git commit` and `git push` where it runs: a `cd`/`pushd` or `git -C`/
 # `--work-tree`/`--git-dir` earlier in the command moves it, a `git checkout`/`git switch` sets
 # its branch, and a push that names its branches is judged by those names. Sets hit.
-hit=""
 resolve() { # resolve <dir> <path>: absolute path, or empty when it can't be known. A literal
   # path that doesn't exist yet (`mkdir -p x && cd x`) resolves to its nearest existing parent.
   local p="$2"
@@ -44,7 +35,33 @@ resolve() { # resolve <dir> <path>: absolute path, or empty when it can't be kno
   (cd "${p:-/}" 2>/dev/null && pwd -P) || true
 }
 is_main() { [[ "$1" == main || "$1" == master ]]; }
-g() { git -C "$gdir" ${gitdir:+--git-dir="$gitdir"} "$@" 2>/dev/null; }
+# look <git args>: run git in $gdir/$gitdir. Sets OUT and returns its status, asking git once per
+# repo: directories of one repo share the answer.
+KEYS=() OUTS=() CODES=()
+seen() { # seen <key>: OUT and CODE from before
+  local i
+  for ((i = 0; i < ${#KEYS[@]}; i++)); do
+    [[ "${KEYS[i]}" == "$1" ]] && { OUT=${OUTS[i]} CODE=${CODES[i]}; return 0; }
+  done
+  return 1
+}
+keep() { KEYS+=("$1") OUTS+=("$OUT") CODES+=("$CODE"); }
+look() {
+  local key="$gdir|$gitdir|$*" at=$gdir
+  seen "$key" && return "$CODE"
+  if [[ -z "$gitdir$GIT_DIR" ]]; then
+    # Up to the directory with .git (or HEAD, in a bare repo), where git would end up too.
+    at=$(cd "$gdir" 2>/dev/null && pwd -P)
+    while [[ -n "$at" && ! -e "$at/.git" && ! -f "$at/HEAD" ]]; do at=${at%/*}; done
+  fi
+  if [[ -z "$at" ]]; then OUT="" CODE=1
+  elif ! seen "$at|$gitdir|$*"; then
+    OUT=$(git -C "$at" ${gitdir:+--git-dir="$gitdir"} "$@" 2>/dev/null); CODE=$?
+    keep "$at|$gitdir|$*"
+  fi
+  keep "$key"
+  return "$CODE"
+}
 
 first_reading() {
 grep -qE 'git.*(commit|push)' <<<"$command" || return 0
@@ -70,6 +87,7 @@ segments=$(printf '%s\n' "$command" | perl -0777 -pe '
 dir=$base prev=$base
 sw_dir="" sw_branch=""   # the last checkout/switch earlier in this command (bash 3.2: no maps)
 while IFS= read -r seg; do
+  ((SECONDS < 4)) || return 0   # already asked
   read -ra w <<<"$seg" || continue
   # Look through keywords, assignments and wrappers to the command itself.
   while ((${#w[@]})); do
@@ -121,12 +139,12 @@ while IFS= read -r seg; do
       if [[ -n "$new" ]]; then sw_dir=$gdir sw_branch=$new
       elif [[ -n "$track" && -n "$word" ]]; then sw_dir=$gdir sw_branch=${word#*/}
       elif [[ -n "$word" && -z "$paths" ]] &&
-        { is_main "$word" || g show-ref -q --verify "refs/heads/$word" || g for-each-ref --format=x "refs/remotes/*/$word" | grep -q x; }; then
+        { is_main "$word" || look show-ref -q --verify "refs/heads/$word" || { look for-each-ref --format=x "refs/remotes/*/$word" && [[ -n "$OUT" ]]; }; }; then
         sw_dir=$gdir sw_branch=$word
       fi ;;
     commit|push)
-      g rev-parse -q --verify HEAD >/dev/null || continue
-      if [[ "$sw_dir" == "$gdir" ]]; then current=$sw_branch; else current=$(g branch --show-current); fi
+      look rev-parse -q --verify HEAD || continue
+      if [[ "$sw_dir" == "$gdir" ]]; then current=$sw_branch; else look branch --show-current; current=$OUT; fi
       if [[ "$sub" == commit ]]; then
         is_main "$current" && { hit=$current; break; }
         continue
@@ -156,9 +174,6 @@ while IFS= read -r seg; do
   esac
 done <<<"$segments"
 }
-first_reading
-[[ -z "$hit" ]] || ask "On $hit. Commit on a branch instead (<type>/<short-description>), or confirm."
-
 # ---- the reader ----
 IFS= read -r -d '' reader <<'PERL'
 use strict;
@@ -172,15 +187,18 @@ my $GIT = qr{(?:^|/)git$};
 my $SHELL = qr{(?:^|/)(?:ba|z|da|k)?sh$|(?:^|/)su$};
 my $WRITES = qr/^(?:commit|push|merge|cherry-pick|revert|am|pull|subtree)$/;
 open STDERR, '>', '/dev/null';
+alarm 4;   # already asked
 $ENV{GIT_OPTIONAL_LOCKS} = 0;
 
 my ($base, $command) = split /\0/, do { local $/; <STDIN> }, 2;
 $command =~ tr/\0\1//d;
-{
-  (my $t = $command) =~ s/\\\n//g;
-  $t =~ tr/'"\\//d;
-  exit unless $t =~ /git/ && $t =~ /commit|push|merge|cherry-pick|revert|am|pull|subtree/;
-}
+(my $bare = $command) =~ s/\\\n//g;
+$bare =~ tr/'"\\//d;
+exit unless $bare =~ /git/ && $bare =~ /commit|push|merge|cherry-pick|revert|am|pull|subtree/;
+# Set when the command changes git config, a remote or an upstream: what git reads now may not
+# hold when a later pull or push runs.
+my $reconfigured = $bare =~ /\bgit\b[^\n]*\sconfig\s|GIT_CONFIG|\.git\/config|gitconfig|--set-upstream-to|\bbranch\b[^\n;|&]*\s-u|\bremote\s+(?:add|set-|rename)/i;
+my $repush = $bare =~ /push\.default|remote\.\S+\.push/i;
 $base = Cwd::getcwd() unless length $base && -d $base;
 
 sub ask { print $_[0]; exit }
@@ -321,6 +339,10 @@ sub merge {   # merge <state> <other>: everything possible in either, into the f
   $a->{last} = '' if $a->{last} ne $b->{last};
 }
 
+# carry <state> <subshell's state>: a directory or variable set in a subshell or child process
+# ends with it, but a branch it switched to stays.
+sub carry { my ($st, $in) = @_; @$st{qw(sw last)} = @$in{qw(sw last)} }
+
 # expand <word> <state>: { a => possible values, sub => holds a $( ) or a quoted space }
 sub expand {
   my ($w, $st) = @_;
@@ -334,6 +356,7 @@ sub expand {
       my $in = copy($st);
       run($p->[1], $in);
       @v = output($p->[1], $st, $in);
+      carry($st, $in);
     }
     @a = uniq(map { my $x = $_; map { "$x$_" } @v } @a);
     @a = ($ANY) if @a > 64;
@@ -373,18 +396,29 @@ sub output {
 
 # ---- git ----
 my %cache;
-# git <[dir, git dir]> <args>: the output lines, or none when it fails.
+# git <[dir, git dir]> <args>: the output lines, or none when it fails. Asked once per repo:
+# directories of one repo share the answer.
 sub git {
   my ($at, @args) = @_;
-  my $key = join "\0", @$at, @args;
+  my $dir = length $at->[1] || $ENV{GIT_DIR} ? $at->[0] : top($at->[0]) // return;
+  my $key = join "\0", $dir, $at->[1], @args;
   return @{ $cache{$key} } if $cache{$key};
   my @out;
-  if (open my $fh, '-|', 'git', '-C', $at->[0], (length $at->[1] ? "--git-dir=$at->[1]" : ()), @args) {
+  if (open my $fh, '-|', 'git', '-C', $dir, (length $at->[1] ? "--git-dir=$at->[1]" : ()), @args) {
     chomp(@out = <$fh>);
     @out = () unless close $fh;
   }
   $cache{$key} = \@out;
   return @out;
+}
+# top <dir>: up to the directory with .git (or HEAD, in a bare repo), where git would end up too.
+my %top;
+sub top {
+  my $dir = shift;
+  return $top{$dir} if exists $top{$dir};
+  my $d = Cwd::realpath($dir);
+  while (length $d && !-e "$d/.git" && !-f "$d/HEAD") { $d =~ s{/[^/]*$}{} }
+  return $top{$dir} = length $d ? $d : undef;
 }
 # repo: { id, branch } of the repo there; nothing outside one or before its first commit.
 sub repo {
@@ -446,16 +480,18 @@ sub parse_git {
   my ($st, $env, @f) = @_;
   my @dirs = map { defined $_ ? Cwd::realpath($_) : undef } @{ $env->{dirs} || $st->{dirs} };
   my $gd = $env->{GIT_DIR} || { a => $st->{vars}{GIT_DIR} || [''] };
-  my (@trees, %alias);
+  my (@trees, %alias, $config);
   while (@f) {
     my $o = $f[0]{a}[0];
     my $val = sub { $o =~ /=/ ? { %{ $f[0] }, a => [map { s/^[^=]*=//r } @{ $f[0]{a} }] } : (splice(@f, 1, 1) || { a => [''] }) };
     if ($o eq '-C') { my $v = $val->(); @dirs = uniq(map { resolve($_, $v) } @dirs) }
     elsif ($o =~ /^--git-dir(=|$)/) { $gd = $val->() }
     elsif ($o =~ /^--work-tree(=|$)/) { push @trees, $val->() }
-    elsif ($o eq '-c') { my $v = $val->(); $alias{$1} = $2 if $v->{a}[0] =~ /^alias\.([^=]*)=(.*)/s }
-    elsif ($o =~ /^--(?:namespace|exec-path|super-prefix|config-env|attr-source)$/) { $val->() if $o ne '--exec-path' || @f > 2 }
-    elsif ($o !~ /^-/ && $o ne $ANY) { last }
+    elsif ($o eq '-c') { $config = 1; my $v = $val->(); $alias{$1} = $2 if $v->{a}[0] =~ /^alias\.([^=]*)=(.*)/s }
+    elsif ($o =~ /^--config-env(=|$)/) { $config = 1; $val->() }
+    elsif ($o =~ /^--(?:namespace|exec-path|super-prefix|attr-source)$/) { $val->() if $o ne '--exec-path' || @f > 2 }
+    elsif ($o =~ /$ANY/) { $config = 1 }
+    elsif ($o !~ /^-/) { last }
     shift @f;
   }
   return unless @f;
@@ -473,7 +509,7 @@ sub parse_git {
     }
   }
   my $sub = shift(@f)->{a}[0];
-  return { at => \@at, sub => $sub, args => \@f, alias => $alias{$sub} };
+  return { at => \@at, sub => $sub, args => \@f, alias => $alias{$sub}, config => $config };
 }
 
 sub git_command {
@@ -483,8 +519,9 @@ sub git_command {
   if (defined(my $x = $g->{alias})) {   # -c alias.ci=commit
     my $in = copy($st);
     $in->{dirs} = [uniq(map { $_->[0] } @{ $g->{at} })];
-    if ($x =~ s/^!//) { return run(lex($x), $in) }
-    return git_command($in, {}, (map { { a => [$_] } } split ' ', $x), @args);
+    if ($x =~ s/^!//) { run(lex($x), $in) }
+    else { git_command($in, {}, (map { { a => [$_] } } split ' ', $x), @args) }
+    return carry($st, $in);
   }
   if ($sub eq 'checkout' || $sub eq 'switch') { return switch_branch($st, $g, map { $_->{a} } @args) }
   if ($sub eq 'submodule') {
@@ -500,28 +537,35 @@ sub git_command {
   my %has = map { $_ => 1 } map { @{ $_->{a} } } @args;
   return if $sub ne 'commit' && grep { $has{$_} } qw(--abort --quit);
   return if $sub =~ /^(?:cherry-pick|revert)$/ && ($has{'-n'} || $has{'--no-commit'});
-  return if $sub eq 'pull' && $has{'--ff-only'};
+  my @opts = grep { /^-/ } map { @{ $_->{a} } } @args;
   my @names = grep { !/^-/ } map { $_->{a}[0] } @args;
   for my $at (@{ $g->{at} }) {
     for my $b (branches($st, $at, where(@{ $g->{at} }))) {
       next unless is_main($b);
       if ($b =~ /$ANY/) { ask("Can't tell which branch this git $sub is on after the checkout. Name the branch, or confirm it isn't main.") }
-      next if $sub eq 'merge' && $has{'--ff-only'} && @names == 1 && $names[0] =~ /^(?:(?:origin|upstream)\/\Q$b\E|\@\{u(?:pstream)?\})$/;
-      next if $sub eq 'pull' && !$has{'--no-ff'} && fast_forwards($at, $b, @names);
+      next if $sub =~ /^(?:merge|pull)$/ && !$g->{config} && !$reconfigured && fast_forwards($sub, $at, $b, \@opts, @names);
       if ($sub eq 'commit') { ask("On $b. Commit on a branch instead (<type>/<short-description>), or confirm.") }
       ask("This git $sub writes to $b. Run it on a branch instead (<type>/<short-description>), or confirm.");
     }
   }
 }
 
-# fast_forwards <at> <branch> <pull's names>: a pull of the branch from its own upstream, with
-# no local commits and no config asking for a merge commit, can only fast-forward.
+# fast_forwards <merge or pull> <at> <branch> <options> <names>: can it only fast-forward the
+# branch to its own remote copy? --ff-only says so; so does a pull with no local commits, unless
+# config or an option asks for something else. Anything unfamiliar is a no.
 sub fast_forwards {
-  my ($at, $b, $remote, @refs) = @_;
+  my ($sub, $at, $b, $opts, $remote, @refs) = @_;
+  my $only = grep { $_ eq '--ff-only' } @$opts;
+  return if grep { !/^(?:--ff-only|-q|--quiet|-v|--verbose|--no-edit)$/ && ($only || !/^(?:--ff|-r|--rebase|--no-rebase|-p|--prune|--autostash)$/) } @$opts;
+  my %conf = map { /^(\S+) ?(.*)/ ? ($1 => $2) : () } git($at, 'config', '--get-regexp', '^(pull\.ff|merge\.ff|branch\..*\.mergeoptions)$');
+  return if exists $conf{"branch.$b.mergeoptions"};
+  if ($sub eq 'merge') { return $only && !@refs && $remote =~ /^(?:(?:origin|upstream)\/\Q$b\E|\@\{u(?:pstream)?\})$/ }
   return if @refs > 1 || (@refs && $refs[0] ne $b);
   my ($up) = git($at, 'rev-parse', '--symbolic-full-name', "$b\@{upstream}");
+  if (!defined $up) { return $only && (!defined $remote || @refs) }
   return unless $up =~ m{^refs/remotes/([^/]+)/\Q$b\E$} && (!defined $remote || $remote eq $1);
-  return if grep { my ($v) = git($at, 'config', '--type=bool', $_); $v eq 'false' } qw(pull.ff merge.ff);
+  return 1 if $only;
+  return if grep { exists $conf{$_} && $conf{$_} !~ /^(?:true|yes|on|1|only|)$/i } qw(pull.ff merge.ff);
   my ($ahead) = git($at, 'rev-list', '--count', "$up..refs/heads/$b", '--');
   return $ahead eq '0';
 }
@@ -567,8 +611,11 @@ sub push_command {
 sub configured {
   my ($at, $b) = @_;
   return if $b =~ /$ANY|\*/ || !defined $at->[0] || !defined $at->[1];
-  my ($ref) = git($at, 'rev-parse', '--symbolic-full-name', "$b\@{push}");
-  return $ref =~ m{^refs/remotes/[^/]+/(.*)} ? $1 : ();
+  my @conf = git($at, 'config', '--get-regexp', '^(push\.default|remote\..*\.push)$');
+  my $upstream = $repush || grep { /^push\.default (?:upstream|tracking)$/ } @conf;
+  return unless $upstream || grep { /^remote\./ } @conf;
+  my @ref = map { git($at, 'rev-parse', '--symbolic-full-name', "$b\@{$_}") } 'push', ($repush ? 'upstream' : ());
+  return map { m{^refs/remotes/[^/]+/(.*)} ? $1 : () } @ref;
 }
 
 sub switch_branch {
@@ -635,8 +682,7 @@ sub run {
     }
     if ($op eq '(') { push @stack, ['(', copy($st)] }
     elsif ($op eq ')') {
-      # What a subshell did ends with it.
-      if (@stack && $stack[-1][0] eq '(') { %$st = %{ pop(@stack)->[1] } }
+      if (@stack && $stack[-1][0] eq '(') { my $out = pop(@stack)->[1]; carry($out, $st); %$st = %$out }
       $func = 1 if $prev eq '(' && !@seg;
     }
     elsif ($op =~ /^;[;&]/) { merge($st, $stack[-1][1]) if @stack }
@@ -728,7 +774,7 @@ sub command {
     if ($name eq 'watch') {
       shift @f while @f && $f[0]{a}[0] =~ /^-/ && ($f[0]{a}[0] !~ /^-n$/ || splice(@f, 1, 1));
       my $in = copy($st);
-      run(lex(join ' ', map { $_->{a}[0] } @f), $in); return $name;
+      run(lex(join ' ', map { $_->{a}[0] } @f), $in); carry($st, $in); return $name;
     }
     return $name unless $name =~ /^(?:env|sudo|doas|command|builtin|exec|nohup|time|timeout|nice|ionice|stdbuf|setsid|caffeinate|xargs|find)$/;
     # A wrapper: on to the next command it could run, past its options and their values.
@@ -740,7 +786,7 @@ sub command {
       my $x = shift @f;
       $setenv->($x);
       my $dir;
-      if ($name eq 'env' && $o =~ /^(?:-S|--split-string)$/ && @f) { run(lex(join ' ', map { $_->{a}[0] } @f), copy($st)); return $name }
+      if ($name eq 'env' && $o =~ /^(?:-S|--split-string)$/ && @f) { my $in = copy($st); run(lex(join ' ', map { $_->{a}[0] } @f), $in); carry($st, $in); return $name }
       if ($o =~ /^--chdir=/) { $dir = { %$x, a => [map { s/^--chdir=//r } @{ $x->{a} }] } }
       elsif ($o eq '--chdir' || ($name eq 'env' && $o eq '-C') || ($name eq 'sudo' && $o eq '-D')) { $dir = shift @f }
       elsif (($name eq 'env' && $o =~ /^-C./) || ($name eq 'sudo' && $o =~ /^-D./)) { $dir = { %$x, a => [map { substr $_, 2 } @{ $x->{a} }] } }
@@ -767,7 +813,9 @@ sub shell {
     $in->{vars}{ $n++ } = $_->{a} for @f[$i + 2 .. $#f];
     last;
   }
-  run(lex($_), copy($in)) for @scripts;
+  my @after = map { my $c = copy($in); run(lex($_), $c); $c } @scripts or return;
+  merge($after[0], $_) for @after[1 .. $#after];
+  carry($st, $after[0]);
 }
 
 sub change_dir {
@@ -787,6 +835,33 @@ sub change_dir {
 
 run(lex($command), { dirs => [$base], prev => [$base], pushed => [], vars => {}, sw => {}, last => '', piped => '' });
 PERL
-reason=$(printf '%s\0%s' "$base" "$command" | perl -e "$reader" 2>/dev/null) || exit 0
-[[ -z "$reason" ]] || ask "$reason"
+
+# judge: one line, the reason to ask or nothing. Runs in a subshell and lets go of the hook's
+# stderr, so one that's still waiting on git doesn't keep the hook open.
+judge() {
+  exec 2>/dev/null
+  local command base hit="" reason IFS=$' \t\n'   # bash 3.2 passes the caller's `IFS= read` on
+  command=$(jq -r '.tool_input.command // ""' <<<"$input") || return
+  # Cheap exit for the common case (`g""it` still has the letters).
+  case "$command" in *g*i*t*) ;; *) return ;; esac
+  base=$(jq -r '.cwd // ""' <<<"$input") || base=""
+  [[ -n "$base" && -d "$base" ]] || base=$PWD
+  first_reading
+  if [[ -n "$hit" ]]; then
+    reason="On $hit. Commit on a branch instead (<type>/<short-description>), or confirm."
+  else
+    ((SECONDS < 4)) || return
+    reason=$(printf '%s\0%s' "$base" "$command" | perl -e "$reader") || return
+  fi
+  printf '%s\n' "${reason//$'\n'/ }"
+}
+SECONDS=0
+if ! IFS= read -r -t 3 reason < <(judge); then
+  ((SECONDS >= 2)) || exit 0
+  # Written without jq: there may be little time left.
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Too long to check for main. Split the command, or confirm."}}'
+  exit 0
+fi
+[[ -n "$reason" ]] || exit 0
+jq -cn --arg r "$reason" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $r}}' 2>/dev/null
 exit 0

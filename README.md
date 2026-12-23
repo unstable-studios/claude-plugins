@@ -51,10 +51,13 @@ it in order:
   `main` or `master`, and before a push that updates or deletes it (`HEAD:main`, `+main`, a glob,
   `--all`, an upstream that is `main`). Silent on `main`: `--abort`, `--quit`,
   `cherry-pick -n`, `merge --ff-only origin/main`, and `git pull` only when it can do nothing but
-  fast-forward (`--ff-only`, or `main` from its own remote copy with no local commits).
+  fast-forward (`--ff-only`, or `main` from its own remote copy with no local commits). `-c`,
+  `--config-env`, a config, remote or upstream change in the command, or `mergeOptions` in the
+  repo's config drops that, so the pull asks.
 - The repo is the one the command runs in: `cd`, `pushd`, `git -C`, `--git-dir`, `GIT_DIR`,
   `env --chdir` and `sudo -D` count, with variables the command sets itself. The branch is the
-  one there, or the one an earlier `git switch` or `checkout` in the command left.
+  one there, or the one an earlier `git switch` or `checkout` in the command left, also from a
+  subshell or `$( )`.
 - It reads `$( )`, backticks, `sh -c`, `eval`, `watch`, `xargs`, `find -exec`,
   `git submodule foreach`, `-c alias.x=` and scripts fed to a shell on stdin. Quoted text and
   here-document bodies are only text.
@@ -66,7 +69,9 @@ it in order:
 - Silent, so left to auto mode: a commit in a directory named by a variable it can't read,
   aliases from git config, scripts and programs that run git themselves (`make`,
   `ssh host git push`), `git rebase`, `reset`, `branch -f` and `update-ref`, a repo cloned earlier
-  in the same command, and a hook that crashes or runs past its 5 s timeout.
+  in the same command, and a hook that crashes.
+- git is asked once per repo, not once per command. A check that isn't done in 3 s asks, since past
+  the hook's 5 s timeout the command would go through.
 
 `post-edit-lint` runs a project's own `node_modules/.bin/eslint`, whose `eslint.config.*` is
 JavaScript, without a permission prompt, so it only does that for files inside the session's

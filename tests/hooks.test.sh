@@ -212,6 +212,7 @@ g "$T/feat" "git switch main && git merge --ff-only feat/x && git push" "switch 
 g "$T/feat" "git checkout main && git pull --ff-only && git branch -d feat/x && git push origin --delete feat/x" "cleanup after a merge is silent" silent
 # A pull of main that can only fast-forward doesn't make a commit; with a local one it can.
 git clone -q "$T/main" "$T/clone"
+git clone -q "$T/main" "$T/clean"
 g "$T/clone" "git pull -q" "pull of main with nothing local is silent" silent
 g "$T/clone" "git pull origin main" "pull origin main with nothing local is silent" silent
 g "$T/clone" "git pull --no-ff" "pull --no-ff asks" ask
@@ -223,6 +224,17 @@ g "$T/clone" "git pull" "pull with pull.ff=only is silent" silent
 git -C "$T/clone" config --unset pull.ff
 git -C "$T/clone" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m local
 g "$T/clone" "git pull -q" "pull of main with a local commit asks" ask
+
+# Anything in the command that can change what the pull does drops that.
+for c in 'git -c pull.ff=false pull' 'git -c branch.main.mergeOptions=--no-ff pull --ff-only' 'X=false git --config-env=pull.ff=X pull' 'git --config-env pull.ff=X pull' \
+  'git config pull.ff false; git pull' 'git config set merge.ff false && git pull' 'GIT_CONFIG_COUNT=1 git pull' 'echo x >> .git/config; git pull' 'git $OPTS pull' \
+  'git branch -u origin/feat/x main; git pull --ff-only' 'git remote set-url origin ../x; git pull' 'git pull --no-ff --ff-only' 'git pull --squash' 'git pull --ff-only origin feat/x' \
+  'git -c merge.ff=false merge --ff-only origin/main' 'git merge --ff-only --no-ff origin/main'; do
+  g "$T/clean" "$c" "not a plain fast-forward: $c" ask
+done
+for c in 'git pull' 'git pull --ff-only' 'git pull --rebase -q origin main' 'git switch main && git pull --prune'; do g "$T/clean" "$c" "plain fast-forward: $c" silent; done
+git -C "$T/clean" config branch.main.mergeOptions --no-ff
+g "$T/clean" "git pull" "pull with mergeOptions in the config asks" ask
 
 # Pushes that name main, wherever they run.
 for c in 'HEAD:main' '+HEAD:refs/heads/main' '+main' 'main' 'master' 'HEAD:heads/main' ':main' 'feat/x main' "'refs/heads/*:refs/heads/*'" ':' '"$(git rev-parse --abbrev-ref origin/HEAD | cut -d/ -f2)"' 'HEAD:$B'; do
@@ -247,6 +259,9 @@ git -C "$T/up" config branch.feat/u.merge refs/heads/main
 git -C "$T/up" config push.default upstream
 g "$T/up" "git push" "push with main as the upstream asks" ask
 g "$T/up" "git push origin feat/u" "push of a branch with main as the upstream asks" ask
+git -C "$T/up" config --unset push.default
+g "$T/up" "git push" "push under the default config is silent" silent
+g "$T/up" "git -c push.default=upstream push" "push with push.default on the command line asks" ask
 g "$T/up" "git push origin HEAD" "push HEAD ignores the upstream" silent
 
 # Which branch: a switch counts for the whole repo, and one that may not run adds to it.
@@ -259,6 +274,14 @@ g "$T/main" 'git switch -c "fix/$(date +%s)" && git commit -m x' "a new branch n
 g "$T/main" "git switch nope 2>/dev/null || git switch -c nope; git commit -m x" "switch or create is silent" silent
 g "$T/main" "for r in $T/main; do git -C \$r switch -c fix/y && git -C \$r commit -m x; done" "switch and commit in a loop is silent" silent
 g "$T/main" "if true; then cd $T/feat; fi; git switch -c fix/y; git -C $T/main commit -m x" "a switch in one of two directories doesn't clear the other" ask
+# A subshell or child process ends with its directory and variables, not with the branch it left.
+for c in '(git switch main) && git merge feat/x' 'x=$(git switch main); git merge feat/x' 'x="$(git switch main 2>&1)"; git commit -m x' 'echo `git checkout main`; git cherry-pick x' \
+  "bash -c 'git switch main'; git commit -m x" "env -S 'git switch main'; git commit -m x" 'git -c alias.s=switch s main; git commit -m x' "git -c alias.s='!git switch main' s; git revert x" \
+  '((git switch main)); git merge feat/x' '(git switch main) | cat; git merge feat/x' 'cat <(git switch main); git am x' '(cd sub && git switch main); git merge feat/x'; do
+  g "$T/feat" "$c" "still switched after a subshell: $c" ask
+done
+g "$T/main" '(git switch -c fix/y); git merge feat/x' "a new branch from a subshell is silent" silent
+g "$T/feat" "(cd $T/main; B=main); git merge \$B" "a subshell's directory ends with it" silent
 # Which directory: a cd that may not run leaves the old one possible.
 for c in "test -n \"\$CI\" && cd $T/feat; git commit -m x" "cd $T/main || cd $T/feat; git commit -m x" "(cd $T/feat && git status); git commit -m x" \
   "if true; then cd $T/feat; fi; git commit -m x" "case x in y) cd $T/feat ;; esac; git commit -m x" "cd $T/feat | cat; git commit -m x" \
@@ -286,12 +309,31 @@ contains "guard: the reason names the command and branch" "$(jq -r .hookSpecific
 # The input's cwd wins over the hook's own directory.
 in_dir "$T/feat" hook guard-main-branch.sh "$(jq -cn --arg d "$T/main" '{cwd: $d, tool_input: {command: "git commit -m x"}}')"
 check "guard: uses the input's cwd" "$(decision)" ask
-# Long commands finish well inside the hook's 5 s timeout, after which it lets them through.
-# The JSON is built from stdin: Linux caps one argument at 128 KB.
-long() { json="$(jq -Rsc '{tool_input: {command: .}}')"; s=$SECONDS; in_dir "$T/main" hook guard-main-branch.sh "$json"; check "guard: $1 asks in time" "$(decision):$(( SECONDS - s <= 2 ))" ask:1; }
-long "a 300 KB here-document" < <(echo "cat > f <<'EOF'"; for ((i = 0; i < 4000; i++)); do echo "- line $i: commit and push the \"git\" change (it's quoted) with \$vars and \`code\`"; done; echo EOF; echo 'git commit -m x')
-long "a run of cds" < <(for ((i = 0; i < 60; i++)); do echo "cd . && cd ./sub && cd .. && git -C sub status; true || cd sub"; done; echo 'git commit -m x')
-long "100 nested substitutions" < <(for ((i = 0; i < 100; i++)); do printf 'echo $('; done; printf 'git commit -m x'; for ((i = 0; i < 100; i++)); do printf ')'; done)
+# Past the hook's 5 s timeout the command goes through, so git is asked once per repo, not once
+# per command, and a check that takes too long asks. The JSON is built from stdin: Linux caps one
+# argument at 128 KB.
+mkdir -p "$T/shim" "$T/slow"
+printf '#!/bin/sh\necho x >> "%s/lookups"\nexec "%s" "$@"\n' "$T" "$(command -v git)" > "$T/shim/git"
+printf '#!/bin/sh\nexec sleep 8\n' > "$T/slow/git"
+chmod +x "$T/shim/git" "$T/slow/git"
+long() { # long <name> <dir> <want>, the command on stdin
+  local json; json="$(jq -Rsc '{tool_input: {command: .}}')"; : > "$T/lookups"
+  in_dir "$2" hook guard-main-branch.sh "$json" PATH="$T/shim:$PATH"
+  check "guard: $1" "$(decision)" "$3"
+  n=$(wc -l < "$T/lookups"); check "guard: $1: 20 lookups or fewer ($((n)))" "$((n <= 20))" 1
+}
+mkdir -p "$T/feat/packages"; for ((i = 0; i < 300; i++)); do mkdir "$T/feat/packages/p$i"; done
+long "300 commits and pushes, then main" "$T/feat" ask < <(for ((i = 0; i < 300; i++)); do echo "git commit -m x$i && git push origin HEAD"; done; echo 'git push origin main')
+long "300 commits and pushes on a branch" "$T/feat" silent < <(for ((i = 0; i < 300; i++)); do echo "git commit -m x$i && git push origin HEAD"; done)
+long "300 merges, then main" "$T/feat" ask < <(for ((i = 0; i < 300; i++)); do echo "git merge x$i"; done; echo 'git push origin HEAD:main')
+long "200 folders of one repo, then main" "$T/feat" ask < <(for ((i = 0; i < 200; i++)); do echo "git -C packages/p$i commit -m x"; done; echo 'git push origin main')
+long "300 branches pushed, then main" "$T/feat" ask < <(for ((i = 0; i < 300; i++)); do echo "git push origin feat/b$i"; done; echo 'git push origin main')
+long "a 300 KB here-document" "$T/main" ask < <(echo "cat > f <<'EOF'"; for ((i = 0; i < 4000; i++)); do echo "- line $i: commit and push the \"git\" change (it's quoted) with \$vars and \`code\`"; done; echo EOF; echo 'git commit -m x')
+long "a run of cds" "$T/main" ask < <(for ((i = 0; i < 60; i++)); do echo "cd . && cd ./sub && cd .. && git -C sub status; true || cd sub"; done; echo 'git commit -m x')
+long "100 nested substitutions" "$T/main" ask < <(for ((i = 0; i < 100; i++)); do printf 'echo $('; done; printf 'git commit -m x'; for ((i = 0; i < 100; i++)); do printf ')'; done)
+s=$SECONDS; in_dir "$T/feat" hook guard-main-branch.sh "$(cmd 'git commit -m x')" PATH="$T/slow:$PATH"
+contains "guard: a check that takes too long asks" "$OUT" "Too long to check for main."
+check "guard: and asks inside the hook's timeout" "$((SECONDS - s <= 4))" 1
 
 # ---- nudge-speckit ----
 # nudge_ctx: the additionalContext of the one PreToolUse JSON object in OUT (stdout and

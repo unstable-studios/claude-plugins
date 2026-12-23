@@ -75,7 +75,8 @@ Then leave the `.kicad_pcb` alone until he says he is done.
 
 1. If the board has a routing script, add his nets to `HAND_NETS` so a rerun
    keeps them. Not GND: `clear` would then also keep the generated GND stubs
-   and vias.
+   and vias. So a rerun deletes any GND tracks and vias he routed by hand, and
+   his pours: tell him that, and don't rerun without asking him.
 2. Set `ROUTED := 1` in the board's Makefile, above the include. `make check`
    now runs the full DRC.
 3. Go through the hand-routing list against the board, and delete what is done.

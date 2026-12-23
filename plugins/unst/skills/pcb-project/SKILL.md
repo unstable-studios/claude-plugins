@@ -32,7 +32,9 @@ One GitHub issue per step, a milestone per phase.
 8. **Mike's hand work** in KiCad.
 9. **Full DRC joins the checks**: set `ROUTED := 1` in the board's Makefile,
    above the include, and get `make check` clean.
-10. **Order**, by Mike or with his go-ahead.
+10. **Order**, by Mike or with his go-ahead. `make order` covers the parts. No
+    target produces the board files for the fab yet (pcb-gen #7): see "Version
+    on the board" in `references/rendering.md`.
 11. **Bring-up**, from a written procedure: what to measure, in what order,
     and the expected value, starting with the rails before anything that
     can be damaged is connected. Write it before the boards arrive.
@@ -76,15 +78,18 @@ Put each to him as a question with a recommendation. Don't assume.
 - Open the rendered images yourself before saying a placement is good.
 - Record each decision, with its reason, in the board repo in the PR that
   makes it.
-- Fix a shared tool in `pcb-gen`, release it, then `uvx copier update` in the
-  board repo. Never patch `tools/` or `hardware/fab/` in place.
+- Fix a shared tool in `pcb-gen`, release it, then run
+  `uvx copier update --defaults` in the board repo. Never patch `tools/` or
+  `hardware/fab/` in place.
+- Run `make check` locally before a merge. A rendered repo's CI doesn't run it
+  yet (pcb-gen #6), so don't rely on green CI.
 
 ## References
 
 Load the one the step needs:
 
 - `references/bootstrap.md`: machine check, the render, the repo, Doppler,
-  labels, the first PR, adding a board later.
+  rulesets, labels, the first PR, adding a board later.
 - `references/parts.md`: where parts come from, what to check per part,
   `parts.csv`, the order and prices.
 - `references/rendering.md`: which output answers which question, and what

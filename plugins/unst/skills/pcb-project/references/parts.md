@@ -39,10 +39,13 @@ reached, list the part as unchecked. Never fill in a number from memory.
 ## Order
 
 ```bash
-make -C hardware/<board> order BOARDS=3
+make -C hardware/<board> partscheck && make -C hardware/<board> order BOARDS=3
 ```
 
-This writes one CSV per supplier to `build/order/`. DigiKey's uploads to BOM
+Never skip `partscheck`. `make order` takes part numbers from the schematic, so
+after an edit to `parts.csv` without `make parts` it orders the old ones.
+
+`make order` writes one CSV per supplier to `build/order/`. DigiKey's uploads to BOM
 Manager. `BOARDS` defaults to 1, so always pass the count Mike chose.
 
 - **Spares:** cheap parts (SMD resistors, capacitors, LEDs, diodes) get at
@@ -51,7 +54,8 @@ Manager. `BOARDS` defaults to 1, so always pass the count Mike chose.
   replaces the default list, so repeat the prefixes you want to keep.
 - A small run gets no spare of its ICs. Point out any that are easy to ruin,
   such as fine-pitch parts, and ask whether to add one. A row in `extras.csv`
-  with the same Supplier and MPN adds to the BOM line's quantity.
+  with the same Supplier and MPN adds to the BOM line's quantity. Set its `Per`
+  to `run`, or the spare is multiplied by `BOARDS`.
 - **Consumables** go in `extras.csv`: lead-free paste, flux, wire, stencils.
   Set `Per` to `run` for once per order; otherwise the quantity is multiplied
   by `BOARDS`. These rows get no spares. Two-sided reflow needs two stencils.

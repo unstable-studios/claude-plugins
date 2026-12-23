@@ -6,7 +6,7 @@ by git.
 | When | Run | Why |
 |---|---|---|
 | Schematic changed | `make erc`, `make pdf` | ERC is the gate, and warnings fail it too. The PDF is what a reviewer reads |
-| Parts changed | `make partscheck`, `make bom` | The fields match `parts.csv`, and the BOM has no blank MPN |
+| Parts changed | `make partscheck`, `make bom` | The fields match `parts.csv`. Read the BOM for blank MPNs: `make bom` doesn't fail on one, `make order` does |
 | Placement changed | `make placecheck`, `make images` | DRC errors and schematic parity. 2D top and bottom before routing; 3D for part height and connector access |
 | Routing in progress | `make placecheck`, `make images` | Same gate, and it prints the unconnected count without failing on it. The 2D plots show copper |
 | Routing finished | `make drc`, `make images` | Full DRC with parity: unconnected items and warnings fail |
@@ -33,11 +33,12 @@ Then give Mike the image paths, with what you want him to decide.
 ## What they leave out
 
 - **Inner layers.** The 2D plots are front and back only. For a 4-layer
-  board, plot each inner layer too:
+  board, plot each inner layer too, after `make images`, and open the PNG:
 
   ```bash
   kicad-cli pcb export svg --layers In1.Cu,Edge.Cuts --mode-single --fit-page-to-board \
     --exclude-drawing-sheet -o build/images/<board>-in1.svg <board>.kicad_pcb
+  rsvg-convert -w 1400 -b white build/images/<board>-in1.svg -o build/images/<board>-in1.png
   ```
 
 - **Missing 3D models.** A part with no model is just absent from the 3D
@@ -53,6 +54,9 @@ Then give Mike the image paths, with what you want him to decide.
 
 Silkscreen and title blocks that use `${VERSION}` show `x.y.z-dev`, except on
 the commit with the release tag `<board>-vx.y.z`. A board that says `-dev`
-wasn't rendered from a release: don't order from it. The Makefile passes the
-value to `kicad-cli`; it isn't stored in the project, so a file exported from
-KiCad's own window doesn't have it.
+wasn't rendered from a release: don't order from it.
+
+**Gap:** no target produces the board files for the fab yet (pcb-gen #7). The
+Makefile passes the version to `kicad-cli` and doesn't store it in the project,
+so a file exported from KiCad's window has no version on it. Tell Mike that
+before he orders a board.

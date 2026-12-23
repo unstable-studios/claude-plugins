@@ -42,7 +42,10 @@ File-specific rules (frontend, Node, Cloudflare, GitHub Actions) aren't in the p
 have no rules component, and skills with `paths` globs didn't load on matching files in an eval,
 so the rules stay in the dotfiles' `~/.claude/rules`.
 
-`guard-main-branch` reads a Bash command twice, and either reading can ask. The first splits it
+`guard-main-branch` stops mistakes, not someone who wants around it: a shell command can always
+hide what it does. The real barrier is branch protection on GitHub.
+
+It reads a Bash command twice, and either reading can ask. The first splits it
 with regexes and judges `git commit` and `git push`; some of its asks are false, such as for
 `git -C "a path with spaces"` run from `main`. The second reads it as the shell would and follows
 it in order:
@@ -56,8 +59,12 @@ it in order:
   `env --chdir` and `sudo -D` count, with variables the command sets itself. The branch is the
   one there, or the one the command left it on: `switch`, `checkout`, `branch -m`,
   `symbolic-ref HEAD`, `rebase <upstream> <branch>` and `stash branch` count, also in a subshell
-  or `$( )`. A function counts when it's called, with its arguments; one that isn't called here
-  is judged on its own, since a trap or another shell may run it.
+  or `$( )`.
+- **It doesn't follow functions and aliases.** One with git in it asks, even for `git status`, and
+  so does one named `git` or like a command the guard follows (`sudo`, `env`, `bash`, `cd`). One
+  without git may do the rest of what's in it from there on, and its arguments are read:
+  `retry git push origin HEAD:main` asks. A git command that isn't written out (`git $X`,
+  `git "$@"`) asks too.
 - It reads `$( )`, backticks, `sh -c`, `eval`, `watch`, `xargs`, `find -exec`,
   `git submodule foreach`, `-c alias.x=` and scripts fed to a shell on stdin. Quoted text and
   here-document bodies are only text.
@@ -71,18 +78,19 @@ it in order:
 - **Where a push goes can be unknown, and unknown asks.** It's unknown when anything in the command
   changes a push, pull, merge, branch, remote, rebase, url or include setting (`-c`, `git config`,
   `GIT_CONFIG_*`, `HOME=`, a command or script that names a git config file and isn't known to only
-  read), a remote or an upstream. `src:dst` always
-  says where it goes, so `git push origin HEAD:feat/x` stays silent. Otherwise the repo's
+  read), a remote or an upstream. `src:dst` always says where it goes, so
+  `git push origin HEAD:feat/x` stays silent. Otherwise the repo's
   `push.default` (`matching` and `upstream` too), `remote.<name>.push` and `mirror` are followed.
-  With such a change a pull on `main` asks as well. A write to `.git/HEAD` makes the branch unknown.
+  With such a change a pull on `main` asks as well. A write to a `.git/HEAD` makes
+  the branch unknown in every repo.
 - `git pull --ff-only <url> main` counts as the remote's own copy only when the URL is the
   remote's, as `https://host/path`, `ssh://user@host/path` or `user@host:path`.
-- Silent, so left to auto mode: a commit in a directory named by a variable it can't read, a
-  switch or `cd` that runs and fails, a git subcommand it can't read, aliases from git config, a
-  file that git's config includes, scripts and programs that run git themselves (`make`, `gh`,
-  `python3 -c`, `ssh host git push`), `git rebase`, `reset`, `branch -f`,
-  `update-ref` and `fetch origin x:main`, and a repo cloned or worktree added earlier in the same
-  command.
+- **Known gaps**, silent and so left to auto mode: a commit in a directory named by a variable it
+  can't read; a switch or `cd` that runs and fails; a program that runs git itself (`make`, `gh`,
+  `python3 -c`, `ssh host git push`, a script file, `source`); a command whose name is in a
+  variable (`"$BIN" push`); branch names `xargs` adds; another `git` earlier in `PATH`; aliases in
+  git's config and files it includes; `git rebase`, `reset`, `branch -f`, `update-ref` and
+  `fetch origin x:main`; and a repo cloned or worktree added earlier in the same command.
 - git is asked once per repo, not once per command. A check that isn't done in 3 s asks, since past
   the hook's 5 s timeout the command would go through. So does one that breaks off. Without `jq`
   or `perl` there's no check.

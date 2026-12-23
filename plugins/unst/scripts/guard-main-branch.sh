@@ -3,6 +3,9 @@
 # Auto mode's own rules cover destructive commands (force push, reset --hard, rm -rf of
 # things you didn't ask for); this covers the house rule they don't: no work on main.
 #
+# It's there to stop mistakes, not someone who wants around it: a shell command can always hide
+# what it does. The real barrier is branch protection on GitHub. README.md lists the known gaps.
+#
 # Two readings of the command, and either one can ask:
 # 1. first_reading splits it with regexes and judges `git commit` and `git push`. It's kept
 #    as it was, so nothing it asks about goes silent. Some of its asks are false.
@@ -10,8 +13,8 @@
 #    and follows it in order, tracking which directories, branches and variable values are
 #    possible. It judges every command that commits or pushes, where it runs. A branch or a
 #    push's destination that can't be known (a switch that may not have run, a config change)
-#    is its own value, $ANY, and asks.
-# README.md, "guard-main-branch", lists what asks and what isn't covered.
+#    is its own value, $ANY, and asks. So does git in a function or alias: what it can't read
+#    simply, it asks about, and doesn't emulate.
 #
 # Needs jq and perl (core modules only). bash 3.2 (macOS): no associative arrays, and no
 # `set -u` (an empty "${a[@]}" is unbound). Bad input or a missing tool exits 0 with no output.
@@ -199,11 +202,12 @@ exit unless $bare =~ /git/ && $bare =~ /commit|push|merge|cherry-pick|revert|am|
 # The command is followed twice. The first time only looks for changes to git config, a remote or an
 # upstream, anywhere in it: with one, where a push goes and what a pull does can't be known.
 my ($looking, $changed) = (1, 0);
+my $lost;     # a HEAD was written to, so every repo's branch is unknown
 my $missed;   # resolve had to settle for a parent directory
 my $SETTING = qr/^(?:(?:push|core)$|push\.default|core\.worktree|(?:pull|merge|branch|remote|rebase|url|include|includeif)\b)|$ANY/i;
 my $CONFIG_ENV = qr/^(?:GIT_CONFIG\w*|HOME|XDG_CONFIG_HOME)$/;
 # A path to a git config file or to HEAD, also inside longer text such as a script.
-my $CONFIG_FILE = qr{(?<![\w-])(?:\.gitconfig|etc/gitconfig|\.config/git/config|\.git/(?:[\w./-]*/)?(config(?:\.worktree)?|HEAD))(?![\w-]|\.\w)};
+my $CONFIG_FILE = qr{(?<![\w-])(?:\.gitconfig|etc/gitconfig|\.config/git/config|\.git/(?:[\w./-]*/)?(?:(HEAD)|config(?:\.worktree)?))(?![\w-]|\.\w)}i;
 $base = Cwd::getcwd() unless length $base && -d $base;
 
 sub ask { return if $looking; print $_[0]; exit }
@@ -305,8 +309,7 @@ sub dollar {
   }
   if ($$s =~ /\G\$(?:\{([A-Za-z_]\w*|\d+)\}|([A-Za-z_]\w*|\d))/gc) { return ['v', $1 // $2, $q] }
   if ($$s =~ /\G\$\{((?:[^{}\\]++|\\.|\{(?1)\})*+)\}/gcs) { return (['u'], subs_in($1)) }
-  if ($$s =~ /\G\$(?:[\@*]|\{[\@*]\})/gc) { return ['v', '@', $q] }
-  if ($$s =~ /\G\$[#?\$!-]/gc) { return ['u'] }
+  if ($$s =~ /\G\$[\@*#?\$!-]/gc) { return ['u'] }
   return;
 }
 sub subs_in { my $x = shift; pos($x) = 0; return grep { $_->[0] eq 's' } quoted(\$x, '') }
@@ -366,14 +369,11 @@ sub merge {   # merge <state> <other>: what's known when it's either, into the f
 }
 sub merge_vars {
   my ($a, $b) = @_;
-  delete $a->{args} if words($a->{args}) ne words($b->{args});
   for my $k (keys %{ { %{ $a->{vars} }, %{ $b->{vars} } } }) {
     my $none = $k eq 'GIT_DIR' ? '' : $ANY;
     $a->{vars}{$k} = [uniq(map { @{ $_->{vars}{$k} || [$none] } } $a, $b)];
   }
 }
-
-sub words { return join "\n", map { join "\t", @{ $_->{a} } } @{ $_[0] || [] } }
 
 # carry <state> <subshell's state>: a directory or variable set in a subshell or child process
 # ends with it, but a branch it switched to stays.
@@ -383,10 +383,6 @@ sub carry { my ($st, $in) = @_; $st->{on} = $in->{on} }
 sub expand {
   my ($w, $st) = @_;
   my ($flag, @parts) = @$w;
-  if ($st->{args} && grep { $_->[0] eq 'v' && $_->[1] eq '@' } @parts) {   # "$@"
-    return @{ $st->{args} } if 1 == grep { $_->[0] ne 'l' || length $_->[1] } @parts;
-    @parts = map { $_->[0] eq 'v' && $_->[1] eq '@' ? ['l', join ' ', map { $_->{a}[0] } @{ $st->{args} }] : $_ } @parts;
-  }
   my @a = ('');
   my $split = @parts == 1 && $parts[0][0] eq 'v' && !$parts[0][2];
   for my $p (@parts) {
@@ -480,6 +476,7 @@ sub where { return join "\n", uniq(sort map { (repo(@$_) || {})->{id} // '' } @_
 sub branch {
   my ($st, $at, $where) = @_;
   my $repo = repo(@$at) or return;
+  return $ANY if $lost;
   my $on = $st->{on}{ $repo->{id} } or return $repo->{branch};
   return $on->{where} eq $repo->{id} || $on->{where} eq $where ? $on->{b} : either($on->{b}, $repo->{branch});
 }
@@ -531,7 +528,7 @@ sub parse_git {
   my ($st, $env, @f) = @_;
   my @dirs = map { defined $_ ? Cwd::realpath($_) : undef } @{ $env->{dirs} || $st->{dirs} };
   my $gd = $env->{GIT_DIR} || { a => $st->{vars}{GIT_DIR} || [''] };
-  my (@trees, %alias, $config);
+  my (@trees, %alias, $config, $unread);
   while (@f) {
     my $o = $f[0]{a}[0];
     my $val = sub { $o =~ /=/ ? { %{ $f[0] }, a => [map { s/^[^=]*=//r } @{ $f[0]{a} }] } : (splice(@f, 1, 1) || { a => [''] }) };
@@ -541,10 +538,12 @@ sub parse_git {
     elsif ($o eq '-c') { my $v = $val->(); $config ||= setting(@{ $v->{a} }); $alias{$1} = $2 if $v->{a}[0] =~ /^alias\.([^=]*)=(.*)/s }
     elsif ($o =~ /^--config-env(=|$)/) { $config ||= setting(@{ $val->()->{a} }) }
     elsif ($o =~ /^--(?:namespace|exec-path|super-prefix|attr-source)$/) { $val->() if $o ne '--exec-path' || @f > 2 }
-    elsif ($o =~ /$ANY/) { $config = 1 }
+    elsif ($o =~ /$ANY/) { $unread = $config = 1 }
     elsif ($o !~ /^-/) { last }
     shift @f;
   }
+  $unread ||= @f && @{ $f[0]{a} } > 1;
+  ask("Can't tell which git command this is. Write it out, or confirm it doesn't write to main.") if $unread;
   return unless @f;
   # git finds the repo from the directory, not the work tree; both count.
   @dirs = uniq(@dirs, map { my $t = $_; map { resolve($_, $t) } @dirs } @trees);
@@ -585,6 +584,7 @@ sub git_command {
     return run(lex(join ' ', map { $_->{a}[0] } @args), $in);
   }
   $changed = 1 if $sub =~ /^(?:fetch|pull)$/ && grep { grep { /^--set-u/ } @{ $_->{a} } } @args;
+  for my $i (0 .. $#args) { config_file($st, $args[$i]{a}[0]) if $args[$i]{a}[0] =~ /^--output=/ || $i && $args[$i - 1]{a}[0] =~ /^(?:-o|--output)$/ }
   return if $looking || $sub !~ $WRITES;
   return push_command($st, $g, @args) if $sub eq 'push';
   my %has = map { $_ => 1 } map { @{ $_->{a} } } @args;
@@ -811,13 +811,15 @@ sub switch_branch {
 }
 
 # ---- following the command ----
-my %funcs;   # name => the bodies it can have (undef: none)
-my (%called, @defined);
+my %funcs;   # name => the state its body leaves
+our $inside; # in a function or alias
+# Names whose meaning the guard relies on.
+my $RUNS = qr{(?:^|/)(?:git|(?:ba|z|da|k)?sh|su|env|sudo|doas|command|builtin|exec|eval|nohup|time|timeout|nice|ionice|stdbuf|setsid|caffeinate|xargs|find|watch|cd|pushd|popd)$};
 our $depth = 0;
 # Commands that say yes or no: what follows their && may well not run.
 my $TEST = qr/^!?(?:\[\[?|test)$/;
-# Commands that don't write to the files they name (sed does with -i), or not to this machine's.
-my $READS = qr/^(?:cat|less|more|head|tail|ls|diff|cmp|wc|stat|file|echo|printf|test|\[\[?|\w*grep|rg|ag|gh|ssh|jq|sort|cut|md5|sha\d*sum|shasum|cd|pushd|popd)$/;
+# Commands that can't write to a file they name, whatever their options.
+my $READS = qr/^(?:cat|head|tail|ls|cmp|diff|wc|stat|grep|cut|echo|printf|test|\[\[?|jq|cd|pushd|popd|md5|(?:sha\d+|md5)sum|gh (?:pr|issue|api))$/;
 my $SURE = qr/^(?:|:|true|echo|printf|pwd|export|set|local|cd|pushd|popd)$/;
 
 # run <tokens> <state>: follow the commands in order.
@@ -827,14 +829,14 @@ sub run {
   local $depth = $depth + 1;
   my @t = (@$tokens, ['o', ';']);
   my $outer = delete $st->{pend};
-  my (@seg, @stack, $prev, $name, $sure, $func, $closed, $word, $word_how);
+  my (@seg, @stack, $prev, $name, $sure, $func, $closed, $word);
   $sure = 1;
   for (my $i = 0; $i < @t; $i++) {
     if ($t[$i][0] ne 'o') { push @seg, $t[$i]; next }
     my $op = $t[$i][1];
     # function f { ... }, function f ( ... ), and either with the body on the next line
     if (@seg > 1 && literal($seg[-2]) eq 'function' && ($op eq "\n" || $op eq '(' && !($t[$i + 1][0] eq 'o' && $t[$i + 1][1] eq ')'))) {
-      $func = { name => literal($seg[-1]), how => { prev => $prev } };
+      $func = named(literal($seg[-1]));
       splice @seg, -2;
       next if $op eq "\n" && !@seg;
     }
@@ -842,14 +844,14 @@ sub run {
     my $apart = $op =~ /^(?:\||\|&|&)$/;   # a pipeline's parts and a background job run on their own
     if ($closed) { merge($st, $closed) if $apart; $closed = undef unless @seg }
     my %how = (prev => $prev, test => scalar($name =~ $TEST), sure => $sure);
-    ($word, $word_how) = @seg ? (literal($seg[-1]), \%how) : ();   # f, in f() {
+    $word = @seg ? literal($seg[-1]) : '';   # f, in f() {
     # f() { ... }: the name is only a name here.
     if (@seg && $op eq '(' && $t[$i + 1][0] eq 'o' && $t[$i + 1][1] eq ')') {
       pop @seg;
       pop @seg if @seg && literal($seg[-1]) eq 'function';
     }
     if (@seg) {
-      my $before = $prev =~ /^(?:&&|\|)/ || $apart ? copy($st) : undef;
+      my $before = $prev =~ /^(?:&&|\|)/ || $apart || $func ? copy($st) : undef;
       my $open = @stack;
       $st->{or} = $prev eq '||' ? $st->{tried} : undef;
       delete @$st{qw(settled tried)};
@@ -857,6 +859,7 @@ sub run {
       $missed = 0;
       $name = simple($st, \@stack, $func, \%how, $op, \@t, $i, @seg);
       delete $st->{tried} if $prev =~ /^\|/;   # it may not have been tried at all
+      $apart ||= $func;   # zsh: f() echo x
       $func = undef;
       @seg = ();
       if (defined(my $to = delete $st->{jump})) { $i = $to; $prev = ';'; $sure = 1; next }
@@ -866,23 +869,16 @@ sub run {
     list_end($st) if $op !~ /^(?:&&|\|&?|\()$/;
     $sure = 1, $name = '' if $op !~ /^(?:&&|\(|\))$/;
     if ($op eq '(') {
-      push @stack, { k => '(', saved => copy($st), how => \%how, word => $word && { name => $word, how => $word_how }, func => $prev eq '(' ? undef : $func, from => $i };
+      push @stack, { k => '(', saved => copy($st), how => \%how, word => $word, func => $func };
       $func = undef;
       delete $st->{pend};
     }
     elsif ($op eq ')') {
       # A subshell's directory and variables end with it; the branch it left stays.
-      $func = $stack[-1]{word} if $prev eq '(' && @stack;
+      $func = named($stack[-1]{word}) if $prev eq '(' && @stack && $stack[-1]{word};
       if (@stack && $stack[-1]{k} eq '(') {
         my $f = pop @stack;
-        if ($f->{func}) {   # f() ( ... )
-          %$st = %{ $f->{saved} };
-          my $next = $t[$i + 1] && $t[$i + 1][0] eq 'o' ? $t[$i + 1][1] : '';
-          grep({ $_->{func} } @stack) or define($st, $f->{func}, !@stack && $depth == 1 && $next !~ /^(?:\||\|&|&)$/ && $f->{func}{how}{prev} !~ /^(?:&&|\|)/, @t[$f->{from} .. $i]);
-          $sure = 0;
-          $prev = $op;
-          next;
-        }
+        $funcs{ $f->{func} } = copy($f->{saved}) if $f->{func};
         my $out = $f->{saved};
         $closed = copy($out);
         carry($out, $st);
@@ -899,6 +895,10 @@ sub run {
   $st->{pend} = $outer;
   delete @$st{qw(settled tried)};
 }
+
+# named <function or alias>: its name. One that takes the place of git or a wrapper isn't followed.
+my $FOLLOW = "Can't follow git through a function or alias. Run it directly, or confirm it doesn't write to main.";
+sub named { my $n = shift; ask($FOLLOW) if $n =~ $RUNS; return $n }
 
 # maybe <state> <the one before> <how it was reached> <apart>: allow for a command or group that
 # may not have run.
@@ -940,18 +940,18 @@ sub literal { my $w = shift; return $w && $w->[0] eq 'w' && @{ $w->[1] } == 2 &&
 # simple: one simple command, or the reserved words around it. Returns its name.
 sub simple {
   my ($st, $stack, $func, $how, $op, $all, $at, @seg) = @_;
-  my $defining = sub { grep { $_->{func} } @$stack };   # in a function's body, only the brackets count
+  local $inside = $inside || $func || grep { $_->{func} } @$stack;
   my @docs = grep { $_->[0] =~ /^[hH]$/ } @seg;
-  for ($defining->() ? () : grep { $_->[0] =~ /^r$/i } @seg) { my @to = expand($_->[1], $st); config_file($st, map { @{ $_->{a} } } @to) if $_->[0] eq 'r' }
+  for (grep { $_->[0] =~ /^r$/i } @seg) { my @to = expand($_->[1], $st); config_file($st, map { @{ $_->{a} } } @to) if $_->[0] eq 'r' }
   @seg = grep { $_->[0] eq 'w' } @seg;
   my $apart = $op =~ /^(?:\||\|&|&)$/;
   my ($not, $plain) = ('', '');
   while (@seg) {
     my $k = literal($seg[0]);
     if ($OPENS{$k} || $k eq '{') {
-      push @$stack, { k => $k, saved => copy($st), how => $how, from => $at, func => $func, word => $seg[0], ends => [] };
+      push @$stack, { k => $k, saved => copy($st), how => $how, from => $at, func => $func, ends => [] };
+      $inside ||= $func;
       delete $st->{pend};
-      return $k if $k =~ /^(?:for|select|case)$/ && $defining->();
       if ($k =~ /^(?:for|select)$/) {
         my $v = literal($seg[1]);
         $changed = 1 if $v =~ $CONFIG_ENV;
@@ -975,31 +975,24 @@ sub simple {
         }
         pop @$stack;
         list_end($st);
-        if (my $fn = $f->{func}) {   # a function: nothing happens until it's called
-          my ($i) = grep { $all->[$_] == $f->{word} } 0 .. $at;
-          my ($j) = grep { $all->[$_] == $seg[0] } 0 .. $at;
-          %$st = %{ $f->{saved} };
-          $defining->() or define($st, $fn, !@$stack && $depth == 1 && !$apart && $fn->{how}{prev} !~ /^(?:&&|\|)/, @$all[$i .. $j]);
-        } else {
-          my $end = copy($st);
-          if ($k ne '}') {
-            my @ends = (@{ $f->{ends} }, $f->{else} ? () : $f->{top} || $f->{saved});
-            merge($st, $_) for @ends;
-          }
-          $st->{pend} = $f->{saved}{pend};
-          maybe($st, copy($f->{saved}), $f->{how}, $apart);
+        if ($k ne '}') {
+          my @ends = (@{ $f->{ends} }, $f->{else} ? () : $f->{top} || $f->{saved});
+          merge($st, $_) for @ends;
         }
+        $st->{pend} = $f->{saved}{pend};
+        # A function's body may run from here on.
+        $funcs{ $f->{func} } = copy($st) if $f->{func};
+        maybe($st, copy($f->{saved}), $f->{how}, $apart || $f->{func});
         $how = { prev => '', sure => 1 };
       }
     }
     elsif ($k eq 'else' || $k eq 'elif') { if (@$stack) { list_end($st); branch_off($st, $stack->[-1]); $stack->[-1]{else} = $k eq 'else' } }
     elsif ($k =~ /^(?:then|do)$/) { $stack->[-1]{top} = copy($st) if @$stack && $stack->[-1]{k} =~ /^(?:if|while|until)$/ }   # its condition ran
-    elsif ($k eq 'function') { shift @seg; $func = { name => literal($seg[0]), how => $how } }
+    elsif ($k eq 'function') { shift @seg; $func = named(literal($seg[0])) }
     elsif ($k ne '!') { last }
     $not = '!' if $k eq '!';
     shift @seg;
   }
-  return $plain if $defining->();
   my @f = map { expand($_->[1], $st) } @seg;
   my @text;
   for (@docs) {
@@ -1021,23 +1014,17 @@ sub simple {
 }
 
 # config_file <state> <paths or text>: a write to git's config changes what a push does; one to
-# HEAD changes the branch.
+# a HEAD changes the branch, taken as unknown in every repo.
 sub config_file {
   my ($st, @text) = @_;
   for my $x (@text) {
-    my $what;
-    if ($x =~ $CONFIG_FILE) { $what = $1 || 'config' }
-    elsif ($x =~ m{^(?:[\w-]+=)?((?:.*/)?)(config(?:\.worktree)?|HEAD)$}s) {   # config, after cd .git
-      my ($d, $file) = ($1, $2);
-      for (map { $d =~ m{^/} ? $d : defined $_ ? "$_/$d" : $ANY } @{ $st->{dirs} }) {
-        $what = $file if /$ANY/ ? length $d : -f "$_/HEAD" && (-d "$_/objects" || -f "$_/commondir");
-      }
-    }
-    next unless $what;
-    if ($what ne 'HEAD') { $changed = 1; next }
-    for (@{ $st->{dirs} }) {
-      my $repo = repo($_, '') or next;
-      $st->{on}{ $repo->{id} } = { b => $ANY, was => $ANY, where => $repo->{id} };
+    while ($x =~ /$CONFIG_FILE/g) { $1 ? $lost = 1 : ($changed = 1) }
+    $lost = $changed = 1 if $x =~ m{\.git/[\w./-]*[*?\[\{$ANY]}i;
+    # config, after cd .git
+    my ($d, $head) = $x =~ m{^(?:[\w-]+=)?((?:.*/)?)(?:(HEAD)|config(?:\.worktree)?)$}si or next;
+    for (map { $d =~ m{^/} ? $d : defined $_ ? "$_/$d" : $ANY } @{ $st->{dirs} }) {
+      next unless /$ANY/ ? length $d : -f "$_/HEAD" && (-d "$_/objects" || -f "$_/commondir");
+      $head ? $lost = 1 : ($changed = 1);
     }
   }
 }
@@ -1075,19 +1062,26 @@ sub command {
     ($name = $cmd) =~ s{.*/}{}s;
     shift @f;
     next if $name =~ /^$ANY$/ && @f && $f[0]{a}[0] =~ $GIT;   # $SUDO git
-    if ($funcs{$cmd}) { call($st, $cmd, @f); return $name }
+    if ($funcs{$cmd}) {   # it may run its arguments (retry git push), and whatever else is in it
+      my $in = copy($st);
+      shift @f while @f && $f[0]{a}[0] !~ $RUNS;
+      command($in, $stdin, @f) if @f;
+      merge($st, $_) for $in, { %{ $funcs{$cmd} }, on => $st->{on} };
+      return $name;
+    }
+    ask($FOLLOW) if $inside && $cmd =~ $GIT;
     if ($cmd =~ $GIT) { git_command($st, $env, @f); return $name }
     if ($cmd =~ $SHELL) { shell($st, $env, $stdin, @f); return $name }
     if ($name =~ /^(?:cd|pushd|popd)$/) { change_dir($st, $name, @f); return $name }
     if ($name =~ /^(?:export|declare|typeset|local|readonly)$/) { assign($st, @f); return $name }
-    if ($name eq 'shift' || $name eq 'set' && @f && $f[0]{a}[0] eq '--') {
-      my $n = @f ? $f[0]{a}[0] : 1;
-      my $args = $name eq 'set' ? [@f[1 .. $#f]] : $st->{args} && $n =~ /^\d+$/ ? [@{ $st->{args} }[$n .. $#{ $st->{args} }]] : undef;
-      positional($st, $args);
-      return $name;
-    }
-    if ($name eq 'alias') {   # bash scripts ignore these, zsh doesn't
-      /^([^=]+)=(.*)/s and push @{ $funcs{$1} ||= [undef] }, lex("$2 \"\$\@\"") for map { $_->{a}[0] } @f;
+    if ($name =~ /^(?:shift|set)$/) { delete @{ $st->{vars} }{ 1 .. 9 }; return $name }
+    if ($name eq 'alias') {
+      for (map { $_->{a}[0] } @f) {
+        my ($n, $body) = /^([^=]+)=(.*)/s or next;
+        local $inside = named($n);
+        run(lex($body), $funcs{$n} = copy($st));
+        merge($st, $funcs{$n});
+      }
       return $name;
     }
     if ($name eq 'unset') { delete $st->{vars}{ $_->{a}[0] } for @f; return $name }
@@ -1099,14 +1093,14 @@ sub command {
       my $in = copy($st);
       run(lex(join ' ', map { $_->{a}[0] } @f), $in); carry($st, $in); return $name;
     }
-    config_file($st, map { @{ $_->{a} } } @f, $name =~ /^(?:tee|curl)$/ ? () : map { { a => [$_] } } @$stdin) if $name !~ $READS && !($name eq 'sed' && !grep { $_->{a}[0] =~ /^(?:-[a-zA-Z]*i|--in-place)/ } @f);
+    config_file($st, map { @{ $_->{a} } } @f, map { { a => [$_] } } $name eq 'tee' ? () : @$stdin) if ($name eq 'gh' && @f ? "gh $f[0]{a}[0]" : $name) !~ $READS;
     return $name unless $name =~ /^(?:env|sudo|doas|command|builtin|exec|nohup|time|timeout|nice|ionice|stdbuf|setsid|caffeinate|xargs|find)$/;
     # A wrapper: on to the next command it could run, past its options and their values.
     my @start;
     if ($name eq 'find') { for (@f) { last if $_->{a}[0] =~ /^[-(!]/; push @start, $_ } }
     while (@f) {
       my $o = $f[0]{a}[0];
-      last if $o =~ $GIT || $o =~ $SHELL || $o =~ m{(?:^|/)(?:cd|pushd|popd|eval|env|sudo|doas|command|builtin|exec|nohup|time|timeout|nice|xargs|find|watch)$};
+      last if $o =~ $RUNS;
       my $x = shift @f;
       $setenv->($x);
       my $dir;
@@ -1122,52 +1116,6 @@ sub command {
   return $name;
 }
 
-# positional <state> <fields>: set $1 and on, and $@. Unknown without fields.
-sub positional {
-  my ($st, $args) = @_;
-  $st->{args} = $args;
-  $st->{vars}{$_} = $args ? ($args->[$_ - 1] || { a => [''] })->{a} : [$ANY] for 1 .. 9;
-}
-
-# call <state> <function> <arguments>
-my %active;   # function => the calls of it under way: arguments and state
-sub call {
-  my ($st, $cmd, @f) = @_;
-  $called{$cmd} = 1;
-  my $sig = join "\0", words(\@f), join("\n", map { $_ // '' } @{ $st->{dirs} }), map { "$_=$st->{on}{$_}{b}" } sort keys %{ $st->{on} };
-  my @under = @{ $active{$cmd} || [] };
-  # Recursion: the same call again changes nothing more, and neither does one without git in it.
-  # Other recursion goes on to the limit in run, which asks.
-  return if 3 <= grep { $_ eq $sig } @under or @under > 3 && (text($cmd) . words(\@f)) !~ /git|\b(?:cd|pushd|popd|eval)\b/;
-  local $active{$cmd} = [@under, $sig];
-  my ($args, %vars) = ($st->{args}, map { $_ => $st->{vars}{$_} } 1 .. 9);
-  my @bodies = @{ $funcs{$cmd} };
-  my @after = map { my $in = copy($st); positional($in, \@f); run($_, $in) if $_; $in } @bodies;
-  merge($after[0], $_) for @after[1 .. $#after];
-  %$st = %{ $after[0] };
-  $st->{args} = $args;
-  $st->{vars}{$_} = $vars{$_} || [$ANY] for 1 .. 9;
-}
-# text <function>: all the words in it and in the functions it calls.
-sub text {
-  my ($name, $seen) = ($_[0], $_[1] || {});
-  return '' if $seen->{$name}++ || !$funcs{$name};
-  my $words; $words = sub {
-    join ' ', map {
-      my $w = $_->[1];
-      ref $w eq 'HASH' ? $w->{body} : ref $w ? join '', map { !ref ? '' : $_->[0] eq 's' ? ' ' . $words->($_->[1]) . ' ' : $_->[0] eq 'l' ? $_->[1] : '' } @$w : ' '
-    } @{ $_[0] };
-  };
-  my $t = join ' ', map { $words->($_) } grep { $_ } @{ $funcs{$name} };
-  return join ' ', $t, map { text($_, $seen) } grep { $t =~ /(?<!\S)\Q$_\E(?!\S)/ } keys %funcs;
-}
-# define <state> <function> <certain> <tokens>: nothing happens until it's called.
-sub define {
-  my ($st, $fn, $certain, @body) = @_;
-  $funcs{ $fn->{name} } = [($certain ? () : @{ $funcs{ $fn->{name} } || [undef] }), \@body];
-  push @defined, [$fn->{name}, copy($st)];
-}
-
 sub shell {
   my ($st, $env, $stdin, @f) = @_;
   my $in = copy($st);
@@ -1179,8 +1127,8 @@ sub shell {
     if ($o =~ /^--command=(.*)/s) { @scripts = ($1); last }
     next unless $o =~ /^-[a-zA-Z]*c[a-zA-Z]*$/ || $o eq '--command';
     @scripts = $f[$i + 1] ? @{ $f[$i + 1]{a} } : ();
-    positional($in, [@f[$i + 3 .. $#f]]);
-    $in->{vars}{0} = $f[$i + 2] ? $f[$i + 2]{a} : ['bash'];
+    my $n = 0;
+    $in->{vars}{ $n++ } = $_->{a} for @f[$i + 2 .. $#f];
     last;
   }
   my @after = map { my $c = copy($in); run(lex($_), $c); $c } @scripts or return;
@@ -1205,10 +1153,8 @@ sub change_dir {
 
 for (1, 0) {
   $looking = $_;
-  (%funcs, %called, @defined) = ();
+  %funcs = ();
   run(lex($command), { dirs => [$base], prev => [$base], pushed => [], vars => {}, on => {}, piped => '' });
-  # A function nothing here calls may still run (trap f, xargs bash -c f): follow it on its own.
-  for (my $i = 0; $i < @defined; $i++) { my ($name, $st) = @{ $defined[$i] }; call($st, $name, { a => [$ANY] }) if !$called{$name} }
 }
 PERL
 

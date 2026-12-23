@@ -303,7 +303,7 @@ n=0
 after() { AFTER_CMD=${AFTER[n++ % ${#AFTER[@]}]}; }
 for x in 'git switch -c fix/y' 'git checkout -q -b fix/y origin/main' 'git switch feat/real' 'git branch -m fix/y' 'git symbolic-ref HEAD refs/heads/fix/y' 'git checkout --detach'; do
   for f in "${MAYBE[@]}"; do after; c="${f//@X@/$x}; $AFTER_CMD"; g "$T/main" "$c" "may still be on main: $c" ask; done
-  for f in "${SURE[@]}"; do c="${f//@X@/$x}; git merge feat/z"; g "$T/main" "$c" "left main: $c" silent; done
+  for f in "${SURE[@]}"; do [[ $f == f\(\)* ]] && continue; c="${f//@X@/$x}; git merge feat/z"; g "$T/main" "$c" "left main: $c" silent; done
 done
 for x in 'git switch main' 'git checkout -q main' 'git checkout -qfB main origin/main' 'git switch --force-create=main' 'git symbolic-ref -m why HEAD refs/heads/main' 'git rebase origin/main main' 'git switch "$B"'; do
   for f in "${MAYBE[@]}" "${SURE[@]}"; do after; c="${f//@X@/$x}; $AFTER_CMD"; g "$T/feat" "$c" "may be on main: $c" ask; done
@@ -313,13 +313,14 @@ for x in 'git config push.default matching' 'git config -f .git/config remote.or
   for f in "${MAYBE[@]}" "${SURE[@]}"; do
     f=${f//@X@/$x}
     g "$T/feat" "$f; git push" "the push may go elsewhere: $f" ask
-    ((n++ % 4)) || g "$T/feat" "$f; git push origin HEAD:feat/x" "the push names its branch: $f" silent
+    ((n++ % 4)) || [[ $f == f\(\)* ]] || g "$T/feat" "$f; git push origin HEAD:feat/x" "the push names its branch: $f" silent
     ((n % 4)) || g "$T/clean" "$f; git pull" "the pull may do more: $f" ask
   done
 done
-# Feature-branch work stays silent in all of them, also when it's unclear which feature branch.
+# Feature-branch work stays silent in all of them but functions, also when it's unclear which
+# feature branch.
 for x in 'git commit -m x' 'git push' 'git push -u origin HEAD' 'git pull --ff-only' 'git rebase -X theirs origin/main && git push --force-with-lease' 'git switch feat/other' 'git switch -c fix/y'; do
-  for f in "${MAYBE[@]}" "${SURE[@]}"; do c="${f//@X@/$x}; git commit -m x && git push"; g "$T/feat" "$c" "on a branch: $c" silent; done
+  for f in "${MAYBE[@]}" "${SURE[@]}"; do [[ $f == f\(\)* ]] && continue; c="${f//@X@/$x}; git commit -m x && git push"; g "$T/feat" "$c" "on a branch: $c" silent; done
 done
 
 # Push settings on the command line and on disk.
@@ -357,35 +358,49 @@ done
 for c in 'git checkout main -- a.txt' 'git checkout -- main' 'git checkout main -- "$F"' 'F=a.txt; git checkout main -- $F' 'git checkout origin/main -- $F'; do
   g "$T/feat" "$c; git commit -m x" "only paths: $c" silent
 done
-# Functions: any kind of body, followed when it's called and not before.
-for b in '( git switch main )' '{ git switch main; }' '{ git switch main; } 2>/dev/null' '( git switch main ) >/dev/null' 'if true; then git switch main; fi' 'for i in 1; do git switch main; done' 'case a in a) git switch main ;; esac' $'\n(\ngit switch main\n)'; do
-  g "$T/feat" "f() $b"$'\n'"f; git merge feat/z" "called: f() ${b//$'\n'/ }" ask
-  g "$T/feat" "f() $b"$'\n'"git merge feat/z" "not called: f() ${b//$'\n'/ }" silent
-  g "$T/main" "f() ${b//main/feat/real}"$'\n'"git merge feat/z" "not called, so still on main: f() ${b//$'\n'/ }" ask
+# Functions and aliases aren't followed. One with git in it asks, whether it's called or not, and so
+# does one that takes the name of git or of a command the guard follows.
+for b in '( git switch main )' '{ git status; }' '{ git switch main; } 2>/dev/null' 'if true; then git switch main; fi' 'for i in 1; do git switch main; done' 'case a in a) git switch main ;; esac' $'\n(\ngit switch main\n)' 'git switch main' \
+  '{ bash -c "git push"; }' '{ x=$(git fetch); }' '{ sudo git push; }' '{ f; git push; }' '{ [ $1 -gt 0 ] || return; f $(($1-1)); git push origin "$2"; }'; do
+  g "$T/feat" "f() $b"$'\n''git push' "function with git: f() ${b//$'\n'/ }" ask
 done
-for c in 'function f ( git switch main ); f; git merge feat/z' $'function f\n{ git switch main; }\nf; git merge feat/z' 'f() { g; }; g() ( git switch main ); f; git merge feat/z' 'trap f EXIT; f() { git push origin HEAD:main; }' \
-  'g() { git "$@"; }; g push origin HEAD:main' 'retry() { n=$1; shift; until "$@"; do sleep 1; done; }; retry 3 git push origin HEAD:main' "bash -c 'git \"\$@\"' _ push origin main" 'alias ci="git switch main"; ci; git merge feat/z'; do
-  g "$T/feat" "$c" "function: ${c//$'\n'/ }" ask
+for c in 'function f { git switch main; }' 'function f ( git switch main )' $'function f\n{ git switch main; }' 'git() { command git "$@"; }' 'git() { echo "$@"; }' 'command() { :; }' 'function sudo { "$@"; }' 'bash() { :; }' 'cd() { :; }' \
+  "alias git='git -C ../main'" 'alias git=hub' 'alias env="nice env"' 'alias a=b sudo=doas' 'alias ci="git commit"' 'f() { alias g=git; }' "eval 'f() { git push; }'"; do
+  g "$T/feat" "$c"$'\n'"git merge feat/z" "function or alias: ${c//$'\n'/ }" ask
 done
-# Recursion and depth.
-deep='f0() { git switch main; };'; for ((i = 1; i < 60; i++)); do deep+=" f$i() { f$((i - 1)); };"; done
-g "$T/feat" "$deep f59; git merge feat/z" "60 functions deep asks" ask
-g "$T/feat" 'r() { if [ x ]; then git switch main; else r; git commit -m x; fi; }; r' "a switch at the bottom of a recursion asks" ask
-g "$T/feat" 'r() { git switch "$1"; shift; r "$@"; }; r a b c d e f main; git merge feat/z' "a switch late in a recursion asks" ask
+# One without git may run its arguments, and may do what else is in it.
+g "$T/feat" 'retry() { n=$1; shift; until "$@"; do sleep 1; done; }; retry 3 git push origin HEAD:main' "a function's arguments are read" ask
+g "$T/main" 'x() { :; }; x git switch feat/real; git merge feat/z' "a function may not run its arguments" ask
+g "$T/feat" "f() { cd $T/main; }; f; git merge feat/z" "a function may cd" ask
+g "$T/feat" "f() { GIT_DIR=$T/main/.git; }; f; git merge feat/z" "a function may set GIT_DIR" ask
+g "$T/feat" 'f() { B=main; }; B=feat/x; f; git push origin $B' "a function may set a variable" ask
+g "$T/feat" 'f() { echo x >> .git/config; }; git push' "a function may write git's config" ask
 for c in 'f() { [ ${#1} -gt 5 ] && return; f "x$1"; }; f a' 'fib() { [ $1 -lt 2 ] && echo $1 || echo $(( $(fib $(($1-1))) + $(fib $(($1-2))) )); }; fib 9' 'walk() { for d in "$1"/*; do [ -d "$d" ] && walk "$d"; done; }; walk src' \
-  'retry() { "$@" || { sleep 1; retry "$@"; }; }; retry git fetch' 'p() { git push origin "$1"; }; p feat/x' 'log() { echo "$(date) $*"; }; log "git push origin main"'; do
-  g "$T/feat" "$c; git commit -m x && git push -u origin HEAD" "harmless function: $c" silent
+  'retry() { "$@" || { sleep 1; retry "$@"; }; }; retry git fetch' 'log() { echo "$(date) $*"; }; log "git push origin main"' 'alias ll="ls -l"; ll' 'f() ( cd sub; ls ); f'; do
+  g "$T/feat" "$c; git commit -m x && git push -u origin HEAD" "function without git: $c" silent
 done
+g "$T/feat" "bash -c 'git \"\$@\"' _ push origin main" "an unreadable git command asks" ask
+g "$T/feat" 'for c in fetch push; do git $c origin main; done' "a git command that varies asks" ask
+
 # Writes to git's config files and HEAD, however they're spelled.
 for c in "sed -i 's/a/b/' .git/config" 'echo x | tee -a .git/config' $'cat >> .git/config <<EOF\n[push]\ndefault = matching\nEOF' "python3 -c \"open('.git/config','a').write('x')\"" $'python3 - <<\'EOF\'\nopen(".git/config","a").write("x")\nEOF' \
   'perl -pi -e s/a/b/ ~/.gitconfig' 'mv x .git/config' 'ln -sf /x ~/.gitconfig' 'cd .git && cat >> config < x; cd ..' 'echo x > "$(git rev-parse --git-dir)/config"' 'dd if=x of=.git/config' 'echo x >> ~/.config/git/config' \
   'echo x >> .git/config.worktree' 'echo x >> .git/./config' 'echo x >> .git//config' "sh -c 'echo x >> .git/config'" "node -e \"fs.appendFileSync('.git/config','x')\"" 'echo x >> $D/config'; do
   g "$T/feat" "$c"$'\n'"git push" "writes git's config: ${c//$'\n'/ }" ask
 done
-for c in 'cat .git/config' 'cat < .git/config' 'grep url .git/config' 'sed -n 5p .git/config' 'cat .git/HEAD' 'echo "see .git/config"' 'git commit -m "docs: explain .gitconfig"' 'gh pr create --body "edit ~/.gitconfig"' 'echo x >> app/config' 'echo x > config' 'vim .gitconfig.example'; do
+for c in 'cat .git/config' 'cat < .git/config' 'grep url .git/config' 'cat .git/HEAD' 'echo "see .git/config"' 'git commit -m "docs: explain .gitconfig"' 'gh pr create --body "edit ~/.gitconfig"' 'echo x >> app/config' 'echo x > config' 'vim .gitconfig.example'; do
   g "$T/feat" "$c; git push" "doesn't write git's config: $c" silent
 done
-g "$T/feat" 'echo "ref: refs/heads/main" > .git/HEAD; git commit -m x' "writing HEAD asks" ask
+# Only commands that can't write count as readers.
+for c in 'sort -o .git/config x' 'sort --output=.git/config x' "sed -n 'w .git/config' x" "sed 's/a/b/w .git/config' x" 'less -o .git/config x' 'rg --pre ./x foo .git/config' 'git diff --output=.git/config' 'git archive -o .git/config HEAD' \
+  'gh release download v1 -O .git/config' 'tee .git/conf* < x' 'cp x .GIT/config' 'awk 1 x .git/config'; do
+  g "$T/feat" "$c; git push" "may write git's config: $c" ask
+done
+# HEAD of any repo, wherever it is in the text.
+for c in 'echo x > .git/HEAD' "echo x > $T/main/.git/HEAD" 'echo x > $D/HEAD' 'cp x a/.git/config .git/HEAD' "python3 -c \"open('.git/config'); open('.git/HEAD','w')\""; do
+  g "$T/feat" "$c; git commit -m x" "writes HEAD: ${c//$T\//}" ask
+  g "$T/feat" "$c; git -C $T/feat merge x" "writes HEAD, then -C: ${c//$T\//}" ask
+done
 g "$T/main" '$SUDO git merge feat/z' "git after an unknown word asks" ask
 
 # From generated commands that were run for real: each of these moved main.

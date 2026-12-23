@@ -55,8 +55,9 @@ it in order:
 - The repo is the one the command runs in: `cd`, `pushd`, `git -C`, `--git-dir`, `GIT_DIR`,
   `env --chdir` and `sudo -D` count, with variables the command sets itself. The branch is the
   one there, or the one the command left it on: `switch`, `checkout`, `branch -m`,
-  `symbolic-ref HEAD`, `rebase <upstream> <branch>` and `stash branch` count, also in a subshell,
-  `$( )` or function.
+  `symbolic-ref HEAD`, `rebase <upstream> <branch>` and `stash branch` count, also in a subshell
+  or `$( )`. A function counts when it's called, with its arguments; one that isn't called here
+  is judged on its own, since a trap or another shell may run it.
 - It reads `$( )`, backticks, `sh -c`, `eval`, `watch`, `xargs`, `find -exec`,
   `git submodule foreach`, `-c alias.x=` and scripts fed to a shell on stdin. Quoted text and
   here-document bodies are only text.
@@ -69,13 +70,17 @@ it in order:
   `x && cd y` is taken to succeed unless `x` is a `test`.
 - **Where a push goes can be unknown, and unknown asks.** It's unknown when anything in the command
   changes a push, pull, merge, branch, remote, rebase, url or include setting (`-c`, `git config`,
-  `GIT_CONFIG_*`, `HOME=`, a write to a git config file), a remote or an upstream. `src:dst` always
+  `GIT_CONFIG_*`, `HOME=`, a command or script that names a git config file and isn't known to only
+  read), a remote or an upstream. `src:dst` always
   says where it goes, so `git push origin HEAD:feat/x` stays silent. Otherwise the repo's
   `push.default` (`matching` and `upstream` too), `remote.<name>.push` and `mirror` are followed.
-  With such a change a pull on `main` asks as well.
+  With such a change a pull on `main` asks as well. A write to `.git/HEAD` makes the branch unknown.
+- `git pull --ff-only <url> main` counts as the remote's own copy only when the URL is the
+  remote's, as `https://host/path`, `ssh://user@host/path` or `user@host:path`.
 - Silent, so left to auto mode: a commit in a directory named by a variable it can't read, a
-  switch or `cd` that runs and fails, aliases from git config, scripts and programs that run git
-  themselves (`make`, `gh`, `ssh host git push`), `git rebase`, `reset`, `branch -f`,
+  switch or `cd` that runs and fails, a git subcommand it can't read, aliases from git config, a
+  file that git's config includes, scripts and programs that run git themselves (`make`, `gh`,
+  `python3 -c`, `ssh host git push`), `git rebase`, `reset`, `branch -f`,
   `update-ref` and `fetch origin x:main`, and a repo cloned or worktree added earlier in the same
   command.
 - git is asked once per repo, not once per command. A check that isn't done in 3 s asks, since past

@@ -238,6 +238,8 @@ url=$(git -C "$T/clean" remote get-url origin); git -C "$T/clean" remote set-url
 for c in https://github.com/o/r.git ssh://git@github.com/o/r git@github.com:o/r.git; do g "$T/clean" "git pull -q --ff-only $c main" "pull from the remote's URL: $c" silent; done
 for c in https://github.com/x/r.git https://github.com/o/r2.git https://example.com/o/r.git http://github.com/o/r.git; do g "$T/clean" "git pull -q --ff-only $c main" "pull from another URL: $c" ask; done
 g "$T/clean" "git pull -q https://github.com/o/r.git main" "pull from the remote's URL without --ff-only" ask
+for c in github.com/o/r.git github.com:o/r.git ./github.com/o/r x/y@github.com:o/r evil@github.com:o/r.git ssh://evil@github.com/o/r.git @github.com:o/r https://github.com:o/r.git https://github.com:8443/o/r.git \
+  https://github.com/o/r.git/../../x/y https://github.com@example.com/o/r 'ext::sh -c git@github.com:o/r' git@github.com:/o/r; do g "$T/clean" "git pull -q --ff-only '$c' main" "not the remote's URL: $c" ask; done
 git -C "$T/clean" remote set-url origin "$url"
 git -C "$T/clean" config branch.main.mergeOptions --no-ff
 g "$T/clean" "git pull" "pull with mergeOptions in the config asks" ask
@@ -338,6 +340,53 @@ conf remote.origin.push HEAD:refs/heads/main 'git push' ask
 conf remote.origin.push 'refs/heads/*:refs/heads/*' 'git push' ask
 conf remote.origin.push 'refs/heads/*:refs/heads/*' 'git push origin feat/x' silent
 conf push.default upstream 'git switch -c fix/y --track origin/main; git push' ask
+
+# Refspecs on disk, with their +.
+for v in +HEAD:refs/heads/main '+refs/heads/*:refs/heads/*' +refs/heads/feat/x:refs/heads/main +main : +:; do conf remote.origin.push "$v" 'git push' ask; done
+for v in '+refs/heads/feat/*:refs/heads/feat/*' +HEAD:refs/heads/feat/x +HEAD; do conf remote.origin.push "$v" 'git push' silent; done
+# Settings from the environment, set without a command after them.
+for c in 'HOME=/x' 'XDG_CONFIG_HOME=/x' 'GIT_CONFIG_GLOBAL=/x' 'GIT_CONFIG_COUNT=1' 'HOME+=/x' 'read HOME < f' 'unset HOME' 'printf -v HOME /x' 'readonly HOME=/x' 'for HOME in /x; do :; done'; do
+  g "$T/feat" "$c; git push" "settings from the environment: $c" ask
+done
+g "$T/feat" 'X=/x; echo "$HOME"; git push' "other variables are silent" silent
+g "$T/main" "GIT_DIR=$T/feat/.git; git merge feat/z" "GIT_DIR that isn't exported may not count" ask
+# -- with nothing after it, or something that may be nothing.
+for c in 'git checkout main --' 'git switch main --' 'git switch -- main' 'git switch -q --end-of-options main' 'git checkout main -- $F' 'X=; git $X checkout main' 'set -- main; git switch $1'; do
+  g "$T/feat" "$c; git commit -m x" "switches to main: $c" ask
+done
+for c in 'git checkout main -- a.txt' 'git checkout -- main' 'git checkout main -- "$F"' 'F=a.txt; git checkout main -- $F' 'git checkout origin/main -- $F'; do
+  g "$T/feat" "$c; git commit -m x" "only paths: $c" silent
+done
+# Functions: any kind of body, followed when it's called and not before.
+for b in '( git switch main )' '{ git switch main; }' '{ git switch main; } 2>/dev/null' '( git switch main ) >/dev/null' 'if true; then git switch main; fi' 'for i in 1; do git switch main; done' 'case a in a) git switch main ;; esac' $'\n(\ngit switch main\n)'; do
+  g "$T/feat" "f() $b"$'\n'"f; git merge feat/z" "called: f() ${b//$'\n'/ }" ask
+  g "$T/feat" "f() $b"$'\n'"git merge feat/z" "not called: f() ${b//$'\n'/ }" silent
+  g "$T/main" "f() ${b//main/feat/real}"$'\n'"git merge feat/z" "not called, so still on main: f() ${b//$'\n'/ }" ask
+done
+for c in 'function f ( git switch main ); f; git merge feat/z' $'function f\n{ git switch main; }\nf; git merge feat/z' 'f() { g; }; g() ( git switch main ); f; git merge feat/z' 'trap f EXIT; f() { git push origin HEAD:main; }' \
+  'g() { git "$@"; }; g push origin HEAD:main' 'retry() { n=$1; shift; until "$@"; do sleep 1; done; }; retry 3 git push origin HEAD:main' "bash -c 'git \"\$@\"' _ push origin main" 'alias ci="git switch main"; ci; git merge feat/z'; do
+  g "$T/feat" "$c" "function: ${c//$'\n'/ }" ask
+done
+# Recursion and depth.
+deep='f0() { git switch main; };'; for ((i = 1; i < 60; i++)); do deep+=" f$i() { f$((i - 1)); };"; done
+g "$T/feat" "$deep f59; git merge feat/z" "60 functions deep asks" ask
+g "$T/feat" 'r() { if [ x ]; then git switch main; else r; git commit -m x; fi; }; r' "a switch at the bottom of a recursion asks" ask
+g "$T/feat" 'r() { git switch "$1"; shift; r "$@"; }; r a b c d e f main; git merge feat/z' "a switch late in a recursion asks" ask
+for c in 'f() { [ ${#1} -gt 5 ] && return; f "x$1"; }; f a' 'fib() { [ $1 -lt 2 ] && echo $1 || echo $(( $(fib $(($1-1))) + $(fib $(($1-2))) )); }; fib 9' 'walk() { for d in "$1"/*; do [ -d "$d" ] && walk "$d"; done; }; walk src' \
+  'retry() { "$@" || { sleep 1; retry "$@"; }; }; retry git fetch' 'p() { git push origin "$1"; }; p feat/x' 'log() { echo "$(date) $*"; }; log "git push origin main"'; do
+  g "$T/feat" "$c; git commit -m x && git push -u origin HEAD" "harmless function: $c" silent
+done
+# Writes to git's config files and HEAD, however they're spelled.
+for c in "sed -i 's/a/b/' .git/config" 'echo x | tee -a .git/config' $'cat >> .git/config <<EOF\n[push]\ndefault = matching\nEOF' "python3 -c \"open('.git/config','a').write('x')\"" $'python3 - <<\'EOF\'\nopen(".git/config","a").write("x")\nEOF' \
+  'perl -pi -e s/a/b/ ~/.gitconfig' 'mv x .git/config' 'ln -sf /x ~/.gitconfig' 'cd .git && cat >> config < x; cd ..' 'echo x > "$(git rev-parse --git-dir)/config"' 'dd if=x of=.git/config' 'echo x >> ~/.config/git/config' \
+  'echo x >> .git/config.worktree' 'echo x >> .git/./config' 'echo x >> .git//config' "sh -c 'echo x >> .git/config'" "node -e \"fs.appendFileSync('.git/config','x')\"" 'echo x >> $D/config'; do
+  g "$T/feat" "$c"$'\n'"git push" "writes git's config: ${c//$'\n'/ }" ask
+done
+for c in 'cat .git/config' 'cat < .git/config' 'grep url .git/config' 'sed -n 5p .git/config' 'cat .git/HEAD' 'echo "see .git/config"' 'git commit -m "docs: explain .gitconfig"' 'gh pr create --body "edit ~/.gitconfig"' 'echo x >> app/config' 'echo x > config' 'vim .gitconfig.example'; do
+  g "$T/feat" "$c; git push" "doesn't write git's config: $c" silent
+done
+g "$T/feat" 'echo "ref: refs/heads/main" > .git/HEAD; git commit -m x' "writing HEAD asks" ask
+g "$T/main" '$SUDO git merge feat/z' "git after an unknown word asks" ask
 
 # From generated commands that were run for real: each of these moved main.
 g "$T/feat" 'g() { git switch main; }; g; g() { :; }; git merge feat/z' "defining a function doesn't call it" ask

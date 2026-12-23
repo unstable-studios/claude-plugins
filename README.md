@@ -42,13 +42,16 @@ File-specific rules (frontend, Node, Cloudflare, GitHub Actions) aren't in the p
 have no rules component, and skills with `paths` globs didn't load on matching files in an eval,
 so the rules stay in the dotfiles' `~/.claude/rules`.
 
-`guard-main-branch` reads a Bash command as the shell would and follows it in order:
+`guard-main-branch` reads a Bash command twice, and either reading can ask. The first splits it
+with regexes and judges `git commit` and `git push`; some of its asks are false, such as for
+`git -C "a path with spaces"` run from `main`. The second reads it as the shell would and follows
+it in order:
 
 - It asks before `git commit`, `merge`, `cherry-pick`, `revert`, `am`, `pull` or `subtree` on
   `main` or `master`, and before a push that updates or deletes it (`HEAD:main`, `+main`, a glob,
   `--all`, an upstream that is `main`). Silent on `main`: `--abort`, `--quit`,
-  `cherry-pick -n`, `merge --ff-only origin/main`, and a pull that can only fast-forward
-  (`--ff-only`, or no local commits on `main`).
+  `cherry-pick -n`, `merge --ff-only origin/main`, and `git pull` only when it can do nothing but
+  fast-forward (`--ff-only`, or `main` from its own remote copy with no local commits).
 - The repo is the one the command runs in: `cd`, `pushd`, `git -C`, `--git-dir`, `GIT_DIR`,
   `env --chdir` and `sudo -D` count, with variables the command sets itself. The branch is the
   one there, or the one an earlier `git switch` or `checkout` in the command left.
@@ -56,11 +59,12 @@ so the rules stay in the dotfiles' `~/.claude/rules`.
   `git submodule foreach`, `-c alias.x=` and scripts fed to a shell on stdin. Quoted text and
   here-document bodies are only text.
 - Commands are taken to succeed. A `cd` or `switch` that may not run (after `||` or `test … &&`,
-  in an `if`, loop, subshell or pipeline) leaves the old directory or branch possible too, and any
+  in an `if`, loop or pipeline) leaves the old directory or branch possible too, and any
   possible `main` asks.
 - It asks when it can't read the branch a push names (`HEAD:$B`) or a `switch` before a commit goes
-  to, if that could be `main`. A directory in a variable it can't read is left to auto mode.
-- Not covered: aliases from git config, scripts and programs that run git themselves (`make`,
+  to, if that could be `main`.
+- Silent, so left to auto mode: a commit in a directory named by a variable it can't read,
+  aliases from git config, scripts and programs that run git themselves (`make`,
   `ssh host git push`), `git rebase`, `reset`, `branch -f` and `update-ref`, a repo cloned earlier
   in the same command, and a hook that crashes or runs past its 5 s timeout.
 

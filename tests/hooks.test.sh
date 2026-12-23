@@ -111,16 +111,11 @@ git -c user.name=t -p -C @T@/@R@ push origin HEAD
 git -c "user.name=A B" -C @T@/@R@ commit -m x
 git -C @T@ -C @R@ commit -m x
 git -C ../@R@ commit -m x
-git -C "@T@/a b/@R@" commit -m x
-cd "@T@/a b/@R@" && git commit -m x
 cd @T@ && cd @R@; git push
 (cd @T@/@R@ && git commit -m x)
 git --git-dir=@T@/@R@/.git commit -m x
 git --git-dir @T@/@R@/.git push
-GIT_DIR=@T@/@R@/.git git commit -m x
-export GIT_DIR=@T@/@R@/.git; git commit -m x
 cd @T@; GIT_DIR=@R@/.git git commit -m x
-env --chdir=@T@/@R@ git commit -m x
 /usr/bin/env -u FOO -C @T@/@R@ git commit -m x
 sudo -D @T@/@R@ git commit -m x
 sudo -u me --chdir=@T@/@R@ git push
@@ -157,6 +152,54 @@ g "$T/feat" "$(printf "bash -s <<'EOF'\ncd %s/main\ngit commit -m x\nEOF" "$T")"
 g "$T/feat" "$(printf 'cat <<EOF\n$(git -C %s/main push)\nEOF' "$T")" "\$( ) in a here-document asks" ask
 g "$T/main" "$(printf "cat <<'EOF'\n\$(git push)\nEOF")" "\$( ) in a quoted here-document is text" silent
 
+for c in "git -C '$T/a b/main' commit -m x" "cd '$T/a b/main' && git commit -m x" "GIT_DIR=$T/main/.git git commit -m x" \
+  "export GIT_DIR=$T/main/.git; git commit -m x" "env --chdir=$T/main git commit -m x"; do
+  g "$T/feat" "$c" "to main: ${c//$T\//}" ask
+done
+
+# Asks the first reading makes that aren't about main. They stay until Mike drops them. `\n` is a
+# newline. The first 20 came from comparing the two readings on generated commands.
+mkdir -p "$T/main/sub"
+while IFS= read -r f; do
+  f=${f//@T@/$T}
+  g "$T/main" "$(printf '%b' "$f")" "kept: $f" ask
+done <<'KEPT'
+git switch main && git --git-dir "../feat"/.git commit -m x
+git checkout main && ! git --git-dir "../feat"/.git commit -m x
+git -C $(git rev-parse --show-toplevel) switch -c q && git push --tags
+echo 'a b' && git -C $(git rev-parse --show-toplevel) switch -c q\ngit push origin
+true \\\n && git -C $(git rev-parse --show-toplevel) switch -c q; git --no-pager -c a.b=c commit
+git checkout nope && git -C $(git rev-parse --show-toplevel) switch -c q &&\n  time git commit --amend
+for i in 1 2; do cd @T@/main; done | git -C . checkout main \\\n && sudo git --git-dir ../feat/.git commit -m x
+git checkout main\ngit --git-dir "../feat"/.git commit -m x
+git switch main && git --git-dir "../feat"/.git commit -m "a b"
+B=feat/x && git -C $(git rev-parse --show-toplevel) switch -c q &&\n  git commit -m x
+git -C "$(mktemp -d)" checkout main && [ -d x ] \\\n && git --git-dir "../feat"/.git commit -m x
+git -C . checkout main | git checkout -t origin/main && env A=1 git --git-dir "../feat"/.git commit -m x
+git switch -c fix/z origin/main; git checkout main && for i in 1; do git --git-dir "../feat"/.git commit -m x; done
+git -C $(git rev-parse --show-toplevel) switch -c q; echo $(git push origin @)
+git -C $(git rev-parse --show-toplevel) switch -c q \\\n && echo $(git push origin)
+git -C $(git rev-parse --show-toplevel) switch -c q\ntest -n "$X" && git status \\\n && git push --tags
+echo "git push; cd ../main" && git -C $(git rev-parse --show-toplevel) switch -c q && A=1 git push origin
+git checkout nope & git -C $(git rev-parse --show-toplevel) switch -c q && [ -d x ] || /usr/bin/git commit -m x
+git -C $(git rev-parse --show-toplevel) switch -c q &&\n  for i in 1; do git -C "$(git rev-parse --show-toplevel)" commit -m x; done
+git switch --create fix/n | git checkout -t origin/main && xargs git --git-dir @T@/feat/.git commit -m x
+git -C "@T@/a b/feat" commit -m x
+cd "@T@/a b/feat" && git commit -m x
+GIT_DIR=@T@/feat/.git git commit -m x
+export GIT_DIR=@T@/feat/.git; git commit -m x
+env --chdir=@T@/feat git commit -m x
+echo x >/dev/null; cd ../feat && git commit -m x
+echo x >/dev/null; git switch -c fix/y && git commit -m x
+git switch --create fix/y && git commit -m x
+git checkout -b fix/y && cd sub && git commit -m x
+git status # then; git commit -m x
+cat <<'---'\ngit commit -m x\n---
+cd "$(git -C ../feat rev-parse --show-toplevel)" && git commit -m x
+cd -P ../feat && git commit -m x
+KEPT
+g "$T/feat" "(cd $T/main && git status); git commit -m x" "kept: cd to main in a subshell, then commit" ask
+
 # The other commands that write to the branch.
 for c in 'merge feat/x' 'merge --ff-only feat/x' 'cherry-pick abc' 'revert HEAD' 'am x.patch' 'pull' 'pull --rebase' 'pull origin feat/x' 'subtree pull --prefix x o r'; do
   g "$T/main" "git $c" "git $c on main asks" ask
@@ -172,6 +215,12 @@ git clone -q "$T/main" "$T/clone"
 g "$T/clone" "git pull -q" "pull of main with nothing local is silent" silent
 g "$T/clone" "git pull origin main" "pull origin main with nothing local is silent" silent
 g "$T/clone" "git pull --no-ff" "pull --no-ff asks" ask
+g "$T/clone" "git pull fork main" "pull of main from another remote asks" ask
+git -C "$T/clone" config pull.ff false
+g "$T/clone" "git pull" "pull with pull.ff=false asks" ask
+git -C "$T/clone" config pull.ff only
+g "$T/clone" "git pull" "pull with pull.ff=only is silent" silent
+git -C "$T/clone" config --unset pull.ff
 git -C "$T/clone" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m local
 g "$T/clone" "git pull -q" "pull of main with a local commit asks" ask
 

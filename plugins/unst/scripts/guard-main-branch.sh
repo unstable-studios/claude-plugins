@@ -3,23 +3,164 @@
 # Auto mode's own rules cover destructive commands (force push, reset --hard, rm -rf of
 # things you didn't ask for); this covers the house rule they don't: no work on main.
 #
-# It reads the command as the shell would (quotes, $( ), here-documents, sh -c strings) and
-# follows it in order, tracking which directories, branches and variable values are possible.
-# Each git command that makes a commit or pushes is judged where it runs. Commands are taken
-# to succeed; one that may not run (after `||`, in an `if`, in a subshell) adds a possibility
-# instead of replacing one. README.md, "guard-main-branch", lists what asks and what isn't
-# covered. A directory in a variable the command doesn't set is left to auto mode, as is a repo
-# with no commits yet.
+# Two readings of the command, and either one can ask:
+# 1. first_reading splits it with regexes and judges `git commit` and `git push`. It's kept
+#    as it was, so nothing it asks about goes silent. Some of its asks are false.
+# 2. The Perl reader parses it as the shell would (quotes, $( ), here-documents, sh -c strings)
+#    and follows it in order, tracking which directories, branches and variable values are
+#    possible. It judges every command that commits or pushes, where it runs. Commands are
+#    taken to succeed; one that may not run (after `||`, in an `if`, in a pipeline) adds a
+#    possibility instead of replacing one.
+# README.md, "guard-main-branch", lists what asks and what isn't covered.
 #
-# Needs jq and perl (core modules only). Never blocks on its own failure: any error exits 0
+# Needs jq and perl (core modules only). bash 3.2 (macOS): no associative arrays, and no
+# `set -u` (an empty "${a[@]}" is unbound). Never blocks on its own failure: any error exits 0
 # with no output.
 set -o pipefail
 
 input=$(cat 2>/dev/null) || exit 0
-# Cheap exit for the common case (a quoted or continued `g""it` still has both letters runs).
-case "$input" in *g*i*t*) ;; *) exit 0 ;; esac
+command=$(jq -r '.tool_input.command // ""' <<<"$input" 2>/dev/null) || exit 0
+base=$(jq -r '.cwd // ""' <<<"$input" 2>/dev/null) || base=""
+[[ -n "$base" && -d "$base" ]] || base=$PWD
+# Cheap exit for the common case (`g""it` and a continued `gi\` still have the letters).
+case "$command" in *g*i*t*) ;; *) exit 0 ;; esac
+ask() { # ask <reason>
+  jq -cn --arg r "$1" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $r}}' 2>/dev/null
+  exit 0
+}
 
-IFS= read -r -d '' guard <<'PERL'
+# ---- first reading ----
+# It judges each `git commit` and `git push` where it runs: a `cd`/`pushd` or `git -C`/
+# `--work-tree`/`--git-dir` earlier in the command moves it, a `git checkout`/`git switch` sets
+# its branch, and a push that names its branches is judged by those names. Sets hit.
+hit=""
+resolve() { # resolve <dir> <path>: absolute path, or empty when it can't be known. A literal
+  # path that doesn't exist yet (`mkdir -p x && cd x`) resolves to its nearest existing parent.
+  local p="$2"
+  p=${p/#\~/$HOME}; p=${p//\$\{HOME\}/$HOME}; p=${p//\$HOME/$HOME}
+  [[ "$p" == *'$'* || "$p" == *'`'* || -z "$p" ]] && return 0
+  [[ "$p" == /* ]] || p="$1/$p"
+  while [[ ! -d "$p" && "$p" == */* ]]; do p=${p%/*}; done
+  (cd "${p:-/}" 2>/dev/null && pwd -P) || true
+}
+is_main() { [[ "$1" == main || "$1" == master ]]; }
+g() { git -C "$gdir" ${gitdir:+--git-dir="$gitdir"} "$@" 2>/dev/null; }
+
+first_reading() {
+grep -qE 'git.*(commit|push)' <<<"$command" || return 0
+# 1. Join `\` line continuations. 2. Drop heredoc bodies (`<<EOF`, `<<-'EOF'`; not `<<<`
+# here-strings or `$((1<<n))`). 3. Quoted spans, which may cross lines: kept without quotes
+# when they hold no whitespace, so `cd "$HOME/x"` still resolves, else replaced by Q, so a
+# message can't read as a command. 4. Drop redirections (`2>&1`, `>/tmp/x`, `&>log`).
+# 5. One simple command per line: split on && || ; | & ( ) { } and newlines.
+segments=$(printf '%s\n' "$command" | perl -0777 -pe '
+  s/\\\n/ /g;
+  my $out = ""; my $skip = "";
+  for my $l (split /(?<=\n)/) {
+    if ($skip ne "") { $skip = "" if $l =~ /^\t*\Q$skip\E[ \t]*\n?$/; next }
+    $out .= $l;
+    $skip = $1 if $l =~ /(?:^|[^<])<<-?[ \t]*["\x27]?([A-Za-z_][A-Za-z_0-9]*)/ && $l !~ /\$\(\([^)]*<<\Q$1\E/;
+  }
+  $_ = $out;
+  s/"((?:[^"\\]|\\.)*)"|\x27([^\x27]*)\x27/my $s = defined $1 ? $1 : $2; $s =~ m{\s} ? "Q" : $s/ge;
+  s/[0-9]*[<>]&[0-9-]+|&>>?\s*\S+|[0-9]*(?:>>?|<)\s*\S+//g;
+  s/&&|\|\||[;|&(){}]/\n/g;
+' 2>/dev/null) || return 0
+
+dir=$base prev=$base
+sw_dir="" sw_branch=""   # the last checkout/switch earlier in this command (bash 3.2: no maps)
+while IFS= read -r seg; do
+  read -ra w <<<"$seg" || continue
+  # Look through keywords, assignments and wrappers to the command itself.
+  while ((${#w[@]})); do
+    case "${w[0]}" in
+      do|then|else|elif|if|while|until|!|time|command|builtin|exec|nohup|sudo|env|nice|xargs) w=("${w[@]:1}") ;;
+      timeout) w=("${w[@]:2}") ;;
+      -*|[A-Za-z_]*=*) w=("${w[@]:1}") ;;   # options of a wrapper, VAR=x
+      *) break ;;
+    esac
+  done
+  ((${#w[@]})) || continue
+  case "${w[0]}" in
+    cd|pushd) prev=$dir; [[ -n "$dir" ]] && dir=$(resolve "$dir" "${w[1]:-$HOME}"); continue ;;
+    popd) dir=$prev; continue ;;
+    git|*/git) ;;
+    *) continue ;;
+  esac
+  # git's own options before the subcommand.
+  gdir=$dir gitdir="" i=1
+  while ((i < ${#w[@]})); do
+    case "${w[i]}" in
+      -C|--work-tree) [[ -n "$gdir" ]] && gdir=$(resolve "$gdir" "${w[i+1]}"); i=$((i+2)) ;;
+      --work-tree=*) [[ -n "$gdir" ]] && gdir=$(resolve "$gdir" "${w[i]#*=}"); i=$((i+1)) ;;
+      --git-dir) gitdir=$(resolve "$gdir" "${w[i+1]}"); [[ -n "$gitdir" ]] || gdir=""; i=$((i+2)) ;;
+      --git-dir=*) gitdir=$(resolve "$gdir" "${w[i]#*=}"); [[ -n "$gitdir" ]] || gdir=""; i=$((i+1)) ;;
+      -c|--namespace|--exec-path|--super-prefix|--config-env) i=$((i+2)) ;;
+      -*) i=$((i+1)) ;;
+      *) break ;;
+    esac
+  done
+  sub=${w[i]}; args=("${w[@]:i+1}")
+  [[ -n "$gdir" ]] || continue
+  case "$sub" in
+    checkout|switch)
+      # A branch only: the value of -b/-B/-c/-C/--orphan, the branch -t makes from a remote
+      # one, or a word naming main/master or a local or remote branch, with no `--` paths.
+      new="" track="" word="" paths=""
+      for ((j = 0; j < ${#args[@]}; j++)); do
+        a=${args[j]}
+        case "$a" in
+          -b|-B|-c|-C|--orphan) new=${args[j+1]}; j=$((j+1)) ;;
+          -t|--track) track=1 ;;
+          -d|--detach) new="(detached)" ;;
+          --) paths=1; break ;;
+          -*) ;;
+          *) [[ -z "$word" ]] && word=$a ;;
+        esac
+      done
+      if [[ -n "$new" ]]; then sw_dir=$gdir sw_branch=$new
+      elif [[ -n "$track" && -n "$word" ]]; then sw_dir=$gdir sw_branch=${word#*/}
+      elif [[ -n "$word" && -z "$paths" ]] &&
+        { is_main "$word" || g show-ref -q --verify "refs/heads/$word" || g for-each-ref --format=x "refs/remotes/*/$word" | grep -q x; }; then
+        sw_dir=$gdir sw_branch=$word
+      fi ;;
+    commit|push)
+      g rev-parse -q --verify HEAD >/dev/null || continue
+      if [[ "$sw_dir" == "$gdir" ]]; then current=$sw_branch; else current=$(g branch --show-current); fi
+      if [[ "$sub" == commit ]]; then
+        is_main "$current" && { hit=$current; break; }
+        continue
+      fi
+      # push: remote, then refspecs; --delete names branches; -o/--repo take a value.
+      pos=() delete="" all=""
+      for ((j = 0; j < ${#args[@]}; j++)); do
+        case "${args[j]}" in
+          -d|--delete) delete=1 ;;
+          --all|--mirror|--branches) all=1 ;;
+          -o|--push-option|--repo|--receive-pack|--exec) j=$((j+1)) ;;
+          -*) ;;
+          *) pos+=("${args[j]}") ;;
+        esac
+      done
+      if [[ -n "$all" ]]; then hit=main; break; fi
+      if ((${#pos[@]} < 2)); then
+        [[ -z "$delete" ]] && is_main "$current" && { hit=$current; break; }
+        continue
+      fi
+      for r in "${pos[@]:1}"; do
+        r=${r#+}; dst=${r##*:}
+        [[ "$dst" == HEAD || "$dst" == @ ]] && dst=$current
+        dst=${dst#refs/heads/}
+        is_main "$dst" && { hit=$dst; break 2; }
+      done ;;
+  esac
+done <<<"$segments"
+}
+first_reading
+[[ -z "$hit" ]] || ask "On $hit. Commit on a branch instead (<type>/<short-description>), or confirm."
+
+# ---- the reader ----
+IFS= read -r -d '' reader <<'PERL'
 use strict;
 use Cwd ();
 use File::Glob ();
@@ -47,14 +188,14 @@ sub uniq { my %s; grep { !$s{$_ // "\0"}++ } @_ }
 
 # ---- reading ----
 # lex returns tokens: [w, word], [o, operator], [h, here-document], [H, here-string word],
-# [r, redirection target], [c, comment]. A word is a list of parts: [l, text], [v, variable],
+# [r, redirection target]. A word is a list of parts: [l, text], [v, variable],
 # [s, tokens of a substitution, quoted], [u] (unreadable); its first element is a flag: a
 # quoted part has a space.
 sub lex { my $s = shift; pos($s) = 0; return lex_until(\$s, '') }
 
 sub lex_until {
   my ($s, $end) = @_;
-  my (@t, $w, @docs, $redir, $dup, $depth);
+  my (@t, $w, @docs, $redir, $depth);
   my $add = sub { $w ||= [0]; push @$w, grep { $_ } @_ };
   my $finish = sub { push @t, [$redir || 'w', $w] if $w; $redir = '' if $w; $w = undef };
   while (1) {
@@ -65,7 +206,7 @@ sub lex_until {
       read_doc($s, $_, $end) for splice @docs;
       next;
     }
-    if (!$w && $$s =~ /\G#([^\n]*)/gc) { push @t, ['c', $1]; next }
+    if (!$w && $$s =~ /\G#[^\n]*/gc) { next }
     if ($$s =~ /\G'([^']*)'/gc) { $add->(['l', $1]); $w->[0] ||= $1 =~ /\s/; next }
     if ($$s =~ /\G\$'((?:[^'\\]++|\\.)*+)'?/gcs) {
       my $x = $1; $x =~ s/\\(.)/$1 eq 'n' ? "\n" : $1 eq 't' ? "\t" : $1/ges;
@@ -91,12 +232,12 @@ sub lex_until {
       pos($$s) -= length($x) + 3; $depth++; push @t, ['o', '(']; next;
     }
     if ($$s =~ /\G(&&|\|\||;;&?|;&|\|&|[;|()]|&(?!>))/gc) {
-      my ($op, $glued) = ($1, $w && $redir && !$dup);
+      my $op = $1;
       $finish->();
       if ($op eq ')' && !$depth && $end) { return \@t }
       $depth++ if $op eq '(';
       $depth-- if $op eq ')' && $depth;
-      push @t, ['o', $op, $glued]; next;
+      push @t, ['o', $op]; next;
     }
     if ($$s =~ /\G(<<<|<<-?|&>>?|>>|>\||<>|>&|<&|[<>])/gc) {
       my $op = $1;
@@ -108,7 +249,7 @@ sub lex_until {
         my $doc = { quoted => scalar($delim =~ /['"\\]/), body => '' };
         ($doc->{delim} = $delim) =~ tr/'"\\//d;
         push @docs, $doc; push @t, ['h', $doc];
-      } else { $redir = $op eq '<<<' ? 'H' : 'r'; $dup = $op =~ /^[<>]&$/ }
+      } else { $redir = $op eq '<<<' ? 'H' : 'r' }
       next;
     }
     if ($$s =~ /\G([^\s'"\\\$`;|&()<>]+)/gc) { $add->(['l', $1]); next }
@@ -193,8 +334,6 @@ sub expand {
       my $in = copy($st);
       run($p->[1], $in);
       @v = output($p->[1], $st, $in);
-      # An unquoted $(cd x) has always counted as a cd; it stays a possibility.
-      merge($st, $in) unless $p->[2];
     }
     @a = uniq(map { my $x = $_; map { "$x$_" } @v } @a);
     @a = ($ANY) if @a > 64;
@@ -375,13 +514,14 @@ sub git_command {
   }
 }
 
-# fast_forwards <at> <branch> <pull's names>: a pull of the branch's own remote copy, with no
-# local commits, can't make one.
+# fast_forwards <at> <branch> <pull's names>: a pull of the branch from its own upstream, with
+# no local commits and no config asking for a merge commit, can only fast-forward.
 sub fast_forwards {
   my ($at, $b, $remote, @refs) = @_;
   return if @refs > 1 || (@refs && $refs[0] ne $b);
-  my ($up) = @refs ? "refs/remotes/$remote/$b" : git($at, 'rev-parse', '--symbolic-full-name', "$b\@{upstream}");
-  return unless $up =~ m{^refs/remotes/[^/]+/\Q$b\E$};
+  my ($up) = git($at, 'rev-parse', '--symbolic-full-name', "$b\@{upstream}");
+  return unless $up =~ m{^refs/remotes/([^/]+)/\Q$b\E$} && (!defined $remote || $remote eq $1);
+  return if grep { my ($v) = git($at, 'config', '--type=bool', $_); $v eq 'false' } qw(pull.ff merge.ff);
   my ($ahead) = git($at, 'rev-list', '--count', "$up..refs/heads/$b", '--');
   return $ahead eq '0';
 }
@@ -436,8 +576,8 @@ sub switch_branch {
   my (@new, @word, $track, $paths, $detach);
   while (my $a = shift @args) {
     my $o = $a->[0];
-    if ($o =~ /^(?:-[bc]|--orphan)$/) { @new = map { $_ eq $ANY ? '(new)' : $_ } @{ shift(@args) || [] } }   # -b can't replace main
-    elsif ($o =~ /^-[BC]$/) { @new = @{ shift(@args) || [] } }
+    if ($o =~ /^(?:-[bc]|--orphan|--create)$/) { @new = map { $_ eq $ANY ? '(new)' : $_ } @{ shift(@args) || [] } }   # -b can't replace main
+    elsif ($o =~ /^(?:-[BC]|--force-create)$/) { @new = @{ shift(@args) || [] } }
     elsif ($o =~ /^(?:-t|--track)/) { $track = 1 }
     elsif ($o eq '-d' || $o eq '--detach') { @new = ('(detached)') }
     elsif ($o eq '--') { $paths = 1; last }
@@ -464,8 +604,6 @@ sub switch_branch {
       }
     }
     next unless @b;
-    # A switch right after `>file;` has never counted; the current branch stays possible.
-    push @b, branches($st, $at, $where) if $st->{glued};
     # `git switch x || git switch -c x`: it's on x either way.
     if ($st->{or} && $tried) { push @b, grep { !/$ANY|\@/ } @$tried }
     $st->{switched} = 1 if $st->{or} && $tried;
@@ -478,9 +616,8 @@ sub switch_branch {
 # ---- following the command ----
 sub run {
   my ($tokens, $st) = @_;
-  my (@seg, @stack, $prev, $test, $func, $glued);
+  my (@seg, @stack, $prev, $test, $func);
   for my $t (@$tokens, ['o', ';']) {
-    if ($t->[0] eq 'c') { comment($t->[1], $st); next }
     if ($t->[0] ne 'o') { push @seg, $t; next }
     my $op = $t->[1];
     if (!@seg && $op eq "\n" && $prev =~ /^(?:&&|\|\||\|&?)$/) { next }
@@ -489,7 +626,6 @@ sub run {
       my $before = $maybe ? copy($st) : undef;
       my $depth = @stack;
       $st->{or} = $prev eq '||';
-      $st->{glued} = $glued;
       $st->{switched} = 0;
       $st->{piped} = '' unless $prev =~ /^\|&?$/;
       my $name = simple($st, \@stack, $func, $prev, $op, @seg);
@@ -499,21 +635,14 @@ sub run {
     }
     if ($op eq '(') { push @stack, ['(', copy($st)] }
     elsif ($op eq ')') {
-      # What a subshell did can't leave it, but it has always counted; it stays a possibility.
-      if (@stack && $stack[-1][0] eq '(') { merge($st, pop(@stack)->[1]) }
+      # What a subshell did ends with it.
+      if (@stack && $stack[-1][0] eq '(') { %$st = %{ pop(@stack)->[1] } }
       $func = 1 if $prev eq '(' && !@seg;
     }
     elsif ($op =~ /^;[;&]/) { merge($st, $stack[-1][1]) if @stack }
     $prev = $op unless $func && $op eq "\n";
-    $glued = $t->[2];
     @seg = ();
   }
-}
-
-# The part of a comment after a separator has always been read; it still is.
-sub comment {
-  my ($text, $st) = @_;
-  run(lex($text), copy($st)) if $text =~ s/^[^;&|(){}]*[;&|(){}]//;
 }
 
 my %OPENS = map { $_ => 1 } qw(if while until for select case);
@@ -558,8 +687,6 @@ sub simple {
     push @text, $doc->{body};
     my $b = $doc->{body}; pos($b) = 0;
     if (!$doc->{quoted}) { expand([0, $_], $st) for grep { $_->[0] eq 's' } quoted(\$b, '') }
-    # The body under a delimiter like '---' has always been read; it still is.
-    run(lex($b), copy($st)) if $doc->{delim} !~ /^[A-Za-z_]/;
   }
   my $piped = $st->{piped};
   # What `echo ... | sh` would run.
@@ -646,14 +773,12 @@ sub shell {
 sub change_dir {
   my ($st, $name, @f) = @_;
   my @from = @{ $st->{dirs} };
-  my $opts;
-  while (@f && $f[0]{a}[0] =~ /^-./) { $opts = 1; shift @f }
+  shift @f while @f && $f[0]{a}[0] =~ /^-./;
   my @to;
   if ($name eq 'popd') { @to = uniq(@{ $st->{prev} }, @{ $st->{pushed} }) }
-  elsif (@f && $f[0]{a}[0] eq '-') { @to = uniq(@from, @{ $st->{prev} }) }
+  elsif (@f && $f[0]{a}[0] eq '-') { @to = @{ $st->{prev} } }
   elsif (!@f && $name eq 'pushd') { @to = uniq(@from, @{ $st->{pushed} }) }
   else { my $t = $f[0] || { a => [$ENV{HOME}] }; @to = uniq(map { resolve($_, $t, 1) } @from) }
-  push @to, @from if $opts;
   $st->{pushed} = [uniq(@from, @{ $st->{pushed} })] if $name eq 'pushd';
   $st->{prev} = \@from if $name ne 'popd';
   $st->{dirs} = [uniq(@to)];
@@ -662,8 +787,6 @@ sub change_dir {
 
 run(lex($command), { dirs => [$base], prev => [$base], pushed => [], vars => {}, sw => {}, last => '', piped => '' });
 PERL
-
-reason=$(jq -j '(.cwd // ""), "\u0000", (.tool_input.command // "")' <<<"$input" 2>/dev/null | perl -e "$guard" 2>/dev/null) || exit 0
-[[ -n "$reason" ]] || exit 0
-jq -cn --arg r "$reason" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $r}}' 2>/dev/null
+reason=$(printf '%s\0%s' "$base" "$command" | perl -e "$reader" 2>/dev/null) || exit 0
+[[ -z "$reason" ]] || ask "$reason"
 exit 0

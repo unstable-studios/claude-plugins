@@ -113,3 +113,6 @@ uvx copier update --defaults --data 'boards=[{name: hub, layers: 4}, {name: pod,
 `--defaults` keeps the earlier answers instead of asking. Give the whole
 list, from a clean tree. Leaving a board out or renaming it
 deletes template files in its folder, so move the folder yourself first.
+
+Then add `<newboard>-v*` to the tag ruleset, or the new board's release tags
+are unprotected.

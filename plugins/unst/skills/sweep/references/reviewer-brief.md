@@ -31,8 +31,8 @@ file format or a CLI, search the user's other repos (`ghq list -p`, plus the dot
 
 Look for: `<the risks specific to this change: races, data loss, security, accessibility, copy
 against the `unst:ui-copy` skill, docs that no longer match, tests that can't fail; when it adds
-to a model, each place a sibling field, setting, enum value or variant is listed or handled and
-the new one isn't>`.
+to a model, one finding listing the places its best-covered sibling is handled and the new field,
+setting, enum value or variant would apply but is missing>`.
 
 Return: the head SHA you reviewed, then "CLEAR" or a numbered list of findings with file:line,
 defect, a concrete failure scenario, and severity (blocking / nit).

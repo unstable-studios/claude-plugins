@@ -26,6 +26,9 @@ Design: mkhnsn/dotfiles#192 (decisions comment).
   `name`, `description`, `tools` (and `model` if needed) in agent frontmatter.
 - Hook commands use exec form (`"command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/..."]`).
   Advisory hooks exit 0 and stay silent when `CI` is set.
+- `skills/pcb-project` holds judgment only; the files and `make` targets live in the
+  `pcb-gen` template, where CI tests them. Name only targets that exist on its `main`, and
+  update the skill when one changes. The older board repos are described, never named.
 - `plugin.json` `version` pins installs; release-please bumps it (`extra-files`). Don't edit
   it by hand.
 

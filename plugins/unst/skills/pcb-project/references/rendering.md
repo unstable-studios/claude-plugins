@@ -53,7 +53,8 @@ watch the first run.
 - **`ROUTED := 1` first.** Without it in the board's Makefile, the release comes
   without gerbers and says so.
 - **`${VERSION}` on the silkscreen.** `make fab` refuses a board without it. It
-  shows `x.y.z-dev` on anything but a release.
+  shows `x.y.z-dev` on anything but a release, except in the images CI makes for
+  a release PR.
 - **Fix a refusal before the merge.** CI runs `make fab` on the release PR.
   After the merge the version is spent.
 - **Read what `make fab` prints last**, also in `build/fab/notes.txt`: what it

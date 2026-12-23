@@ -15,9 +15,11 @@ template passes its own CI. If you are the first to bootstrap a real board
 from it, expect gaps, and fix them in `pcb-gen`.
 
 This skill describes `pcb-gen` after v0.1.1. If `tools/board.mk` in a board
-repo has no `fab:` target, the repo is older. It can't produce board files to
-order from. It also lacks `make doctor`, `make check` in CI and inner-layer
-images, and `make parts` doesn't notice a repeated row in `parts.csv`. Once
+repo has no `fab:` target, it was rendered from v0.1.1 or older, as a new repo
+also is until the next release. It can't produce board files to order from. It
+also lacks `make doctor`, `make check` in CI and inner-layer images. `make
+parts` doesn't notice a repeated row in `parts.csv`, and `import_prices.py`
+fails on a list with only a header. Once
 `pcb-gen` has a newer release, run `uvx copier update --defaults` there on a
 branch, and add what's new in the template's CLAUDE.md to the repo's own, which
 the update leaves alone.

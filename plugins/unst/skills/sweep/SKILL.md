@@ -53,7 +53,7 @@ asks.
    schema or format changes. Fix real findings, test a
    specific claim before dismissing it, re-review until clear. Record the outcome and the
    reviewed head SHA in a PR comment. Two PRs that touch the same files are reviewed one after
-   the other: review and merge the first, rebase the second, then review it at its new head.
+   the other: review and merge the first, merge main into the second (a stack rebases instead), then review it at its new head.
 4. **Merge gate.** Merge only when review is clear on the current head and every check passed:
    - After a push, wait for checks to register (`gh pr checks <n> -R <owner>/<repo> --json name` non-empty; poll
      every 20 s, up to 5 min). "No checks" is never green.

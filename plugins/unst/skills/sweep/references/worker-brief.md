@@ -77,6 +77,13 @@ For each issue:
 
 Before pushing more commits to an existing PR branch, check the PR is still open
 (`gh pr view <n> -R <owner>/<repo> --json state`). If it merged, start a new branch from main.
+Fix-ups are new commits on the branch (squash merge flattens them). Never amend or force-push a
+pushed branch; to bring main in, merge it (`git merge origin/main`). The one exception is a stack,
+with `gh stack rebase` and `gh stack push`. If a branch outside a stack still has to be rebased
+because you were asked to, the one forced form allowed is
+`git push --force-with-lease=<branch>:<sha>`, with the remote head you expect as `<sha>`.
+
+Wait with `run_in_background` or an until-loop, never a foreground `sleep`.
 
 The orchestrator merges your stack whole, in one call on its top PR, once every PR in it is
 clear. If only its lower part merges, GitHub retargets and rebases the rest itself; your

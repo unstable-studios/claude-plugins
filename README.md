@@ -31,7 +31,7 @@ Or in settings, with `extraKnownMarketplaces` and `enabledPlugins`:
 
 | Component | Contents |
 | :- | :- |
-| Skills | `apple-app`, `coding-rules`, `deck-copy`, `new-repo`, `next`, `pcb-project`, `pr`, `reviews`, `sweep`, `ui-copy` |
+| Skills | `apple-app`, `cnc-project`, `coding-rules`, `deck-copy`, `new-repo`, `next`, `pcb-project`, `pr`, `reviews`, `sweep`, `ui-copy` |
 | Conventions | `skills/conventions/SKILL.md`, added to the context of every session (`SessionStart`) and subagent (`SubagentStart`) |
 | Agents | `architect`, `debugger`, `docs`, `refactorer`, `reviewer`, `security`, `tester`, `ux-reviewer` |
 | Hooks | `guard-main-branch` (asks before a commit or push on `main`/`master`, judged in the directory and branch each git command targets: `cd`, `git -C`, an earlier `checkout`/`switch`, named push refspecs), `nudge-speckit` (once per session) and `nudge-echo-libs` (advisory context for Claude before an edit; silent when `CI` is set), `post-edit-lint` (fixes the edited file before Claude's next step, each fixer stopped 7 s after the hook starts; see below), `session-conventions` |

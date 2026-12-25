@@ -8,7 +8,9 @@ description: How to take an Unstable Studios PCB from idea to bring-up - design 
 KiCad 10, OSH Park, DigiKey, lead-free reflow in the lab. The files and
 commands come from the `pcb-gen` template; this skill is the judgment that
 goes with them. The board repo's CLAUDE.md and `tools/board.mk` say what
-each `make` target does. Read those first in an existing repo.
+each `make` target does. Read those first in an existing repo, and any
+`.claude/rules/` whose `paths:` match the files you work on or that name them
+(`grep -l 'MODULE' .claude/rules/*.md`).
 
 The rules here come from two board repos that predate the template. The
 template passes its own CI. If you are the first to bootstrap a real board

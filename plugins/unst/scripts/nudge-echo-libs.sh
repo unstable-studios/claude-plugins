@@ -10,7 +10,7 @@ set -euo pipefail
 command -v jq >/dev/null 2>&1 || exit 0
 
 input=$(cat)
-tool=$(echo "$input" | jq -r '.tool_name // ""')
+tool=$(echo "$input" | jq -r '.tool_name // ""' 2>/dev/null) || exit 0
 
 # Only act on code-modifying tools
 case "$tool" in
@@ -18,7 +18,7 @@ case "$tool" in
   *) exit 0 ;;
 esac
 
-file_path=$(echo "$input" | jq -r '.tool_input.file_path // .tool_input.path // ""')
+file_path=$(echo "$input" | jq -r '.tool_input.file_path // .tool_input.path // ""' 2>/dev/null) || exit 0
 [[ -n "$file_path" ]] || exit 0
 
 # Only care about source files that could have imports

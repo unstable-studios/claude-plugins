@@ -39,9 +39,9 @@ nudge() {
 }
 
 input=$(cat)
-session=$(echo "$input" | jq -r '.session_id // ""')
-agent=$(echo "$input" | jq -r '.agent_id // ""')
-tool=$(echo "$input" | jq -r '.tool_name // ""')
+session=$(echo "$input" | jq -r '.session_id // ""' 2>/dev/null) || exit 0
+agent=$(echo "$input" | jq -r '.agent_id // ""' 2>/dev/null) || exit 0
+tool=$(echo "$input" | jq -r '.tool_name // ""' 2>/dev/null) || exit 0
 
 # Only act on code-modifying tools
 case "$tool" in
@@ -50,7 +50,7 @@ case "$tool" in
 esac
 
 # Get the file path being edited/written
-file_path=$(echo "$input" | jq -r '.tool_input.file_path // .tool_input.path // ""')
+file_path=$(echo "$input" | jq -r '.tool_input.file_path // .tool_input.path // ""' 2>/dev/null) || exit 0
 [[ -n "$file_path" ]] || exit 0
 
 # Find the git root for this file

@@ -392,6 +392,13 @@ for s in nudge-speckit.sh nudge-echo-libs.sh post-edit-lint.sh guard-main-branch
   OUT="$(printf '%s' "$(edit "$T/lint/a.ts")" | env -u CI PATH="$T/nojq" "$BASH" "$S/$s" 2>&1)"; RC=$?
   check "no jq: $s exits 0 quietly" "$RC:$OUT" "0:"
 done
+# Input that isn't JSON, or whose tool_input isn't an object: the nudges exit 0 quietly.
+for s in nudge-speckit.sh nudge-echo-libs.sh; do
+  hook "$s" 'not json'
+  check "bad input: $s exits 0 quietly" "$RC:$OUT" "0:"
+  hook "$s" '{"tool_name":"Edit","tool_input":"x"}'
+  check "bad tool_input: $s exits 0 quietly" "$RC:$OUT" "0:"
+done
 
 # ---- session-conventions ----
 OUT="$(CLAUDE_PLUGIN_ROOT="$PLUGIN" bash "$S/session-conventions.sh" </dev/null)"; RC=$?

@@ -147,6 +147,20 @@ check "speckit: an old marker is pruned" "$([ -e "$T/tmp/unst-nudge-speckit-$(id
 hook nudge-speckit.sh "$(sedit "$T/nospec/a.ts" ../../escape)" TMPDIR="$T/tmp"
 contains "speckit: an odd session_id nudges without a marker" "$(nudge_ctx)" "specify init --here"
 check "speckit: no marker outside the marker folder" "$(find "$T" -name '*escape*' | wc -l | tr -d ' ')" 0
+# A marker that can't be created (here: a file name too long) nudges every time.
+long=$(printf 's%.0s' {1..300})
+for k in 1 2; do
+  hook nudge-speckit.sh "$(sedit "$T/nospec/a.ts" "$long")" TMPDIR="$T/tmp"
+  contains "speckit: a failed marker create still nudges ($k)" "$(nudge_ctx)" "specify init --here"
+done
+# A marker folder that's a symlink: nudges every time, writes nothing into the target.
+mkdir -p "$T/tmp-link" "$T/link-target"
+ln -s "$T/link-target" "$T/tmp-link/unst-nudge-speckit-$(id -u)"
+for k in 1 2; do
+  hook nudge-speckit.sh "$(sedit "$T/nospec/a.ts" sess-link)" TMPDIR="$T/tmp-link"
+  contains "speckit: a symlinked marker folder nudges every time ($k)" "$(nudge_ctx)" "specify init --here"
+done
+check "speckit: nothing is written through the symlink" "$(ls -A "$T/link-target")" ""
 hook nudge-speckit.sh "$(edit "$T/nospec/a.ts")" CI=true
 check "speckit: silent when CI is set" "$RC:$OUT" "0:"
 mkdir -p "$T/nospec/.specify"

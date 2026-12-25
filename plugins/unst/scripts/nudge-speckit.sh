@@ -28,7 +28,10 @@ nudge() {
     mkdir -m 700 "$dir" 2>/dev/null || true
     if [[ -d "$dir" && ! -L "$dir" && -O "$dir" ]]; then
       # The marker is created only if it isn't there yet; if it is, this nudge went out already.
-      ( set -C; : > "$dir/$key.$1" ) 2>/dev/null || return 0
+      # Any other create failure (disk full, unwritable folder) nudges.
+      if ! ( set -C; : > "$dir/$key.$1" ) 2>/dev/null; then
+        [[ ! -e "$dir/$key.$1" ]] || return 0
+      fi
       find "$dir" -type f -mtime +7 -exec rm -f {} + 2>/dev/null || true
     fi
   fi

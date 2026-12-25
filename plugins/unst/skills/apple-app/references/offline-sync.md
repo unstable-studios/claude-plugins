@@ -4,8 +4,8 @@ The app works with no connection. What a person does is stored on the
 device first and uploaded after, so nothing waits for the network and no
 view shows a spinner for a save.
 
-The first app's README and CLAUDE.md (SKILL.md, "Where to look") say
-exactly how that app behaves. This is the general shape.
+The first app's README, CLAUDE.md and `.claude/rules/` (SKILL.md, "Where to
+look") say exactly how that app behaves. This is the general shape.
 
 ## Layers
 

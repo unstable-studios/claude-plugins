@@ -25,7 +25,8 @@ Or in settings, with `extraKnownMarketplaces` and `enabledPlugins`:
 ```
 
 `plugin.json` sets `version`, so installs stay on a release until the next one; update with
-`claude plugin update unst@unstable-studios`. The hook scripts need `bash`, `git` and `jq`.
+`claude plugin update unst@unstable-studios`. The hook scripts need `bash`, `git`, `jq` and
+`perl`.
 
 ## What's in `unst`
 
@@ -34,12 +35,65 @@ Or in settings, with `extraKnownMarketplaces` and `enabledPlugins`:
 | Skills | `apple-app`, `cnc-project`, `coding-rules`, `deck-copy`, `new-repo`, `next`, `pcb-project`, `pr`, `reviews`, `sweep`, `ui-copy` |
 | Conventions | `skills/conventions/SKILL.md`, added to the context of every session (`SessionStart`) and subagent (`SubagentStart`) |
 | Agents | `architect`, `debugger`, `docs`, `refactorer`, `reviewer`, `security`, `tester`, `ux-reviewer` |
-| Hooks | `guard-main-branch` (asks before a commit or push on `main`/`master`, judged in the directory and branch each git command targets: `cd`, `git -C`, an earlier `checkout`/`switch`, named push refspecs), `nudge-speckit` (once per session) and `nudge-echo-libs` (advisory context for Claude before an edit; silent when `CI` is set), `post-edit-lint` (fixes the edited file before Claude's next step, each fixer stopped 7 s after the hook starts; see below), `session-conventions` |
+| Hooks | `guard-main-branch` (asks before a command commits to, merges into or pushes `main`/`master`, judged in the repo and branch each git command targets; see below), `nudge-speckit` (once per session) and `nudge-echo-libs` (advisory context for Claude before an edit; silent when `CI` is set), `post-edit-lint` (fixes the edited file before Claude's next step, each fixer stopped 7 s after the hook starts; see below), `session-conventions` |
 | MCP | `cloudflare`: Cloudflare's API server, read-only through its token |
 
 File-specific rules (frontend, Node, Cloudflare, GitHub Actions) aren't in the plugin. Plugins
 have no rules component, and skills with `paths` globs didn't load on matching files in an eval,
 so the rules stay in the dotfiles' `~/.claude/rules`.
+
+`guard-main-branch` stops mistakes, not someone who wants around it: a shell command can always
+hide what it does. The real barrier is branch protection on GitHub.
+
+It reads a Bash command twice, and either reading can ask. The first splits it
+with regexes and judges `git commit` and `git push`; some of its asks are false, such as for
+`git -C "a path with spaces"` run from `main`. The second reads it as the shell would and follows
+it in order:
+
+- It asks before `git commit`, `merge`, `cherry-pick`, `revert`, `am`, `pull` or `subtree` on
+  `main` or `master`, and before a push that updates or deletes it (`HEAD:main`, `+main`, a glob,
+  `--all`, an upstream that is `main`). Silent on `main`: `--abort`, `--quit`,
+  `cherry-pick -n`, `merge --ff-only origin/main`, and `git pull` only when it can do nothing but
+  fast-forward (`--ff-only`, or `main` from its own remote copy with no local commits).
+- The repo is the one the command runs in: `cd`, `pushd`, `git -C`, `--git-dir`, `GIT_DIR`,
+  `env --chdir` and `sudo -D` count, with variables the command sets itself. The branch is the
+  one there, or the one the command left it on: `switch`, `checkout`, `branch -m`,
+  `symbolic-ref HEAD`, `rebase <upstream> <branch>` and `stash branch` count, also in a subshell
+  or `$( )`.
+- **It doesn't follow functions and aliases.** One with git in it asks, even for `git status`, and
+  so does one named `git` or like a command the guard follows (`sudo`, `env`, `bash`, `cd`). One
+  without git may do the rest of what's in it from there on, and its arguments are read:
+  `retry git push origin HEAD:main` asks. A git command that isn't written out (`git $X`,
+  `git "$@"`) asks too.
+- It reads `$( )`, backticks, `sh -c`, `eval`, `watch`, `xargs`, `find -exec`,
+  `git submodule foreach`, `-c alias.x=` and scripts fed to a shell on stdin. Quoted text and
+  here-document bodies are only text.
+- **Which branch it's on can be unknown, and unknown asks** if one of the possible branches is
+  `main`. It's unknown after a switch that may not have run (after `||`, in an `if`, loop,
+  pipeline or background job, or after `&&` once that list has ended) or to a name it can't read.
+  So from `main`, `make && git switch -c fix/x && git commit` is silent, but with the commit on
+  the next line it asks: if `make` fails, the commit lands on `main`. `echo`, `export` and a `cd`
+  to a folder that exists don't count as able to fail. The same goes for directories, except that
+  `x && cd y` is taken to succeed unless `x` is a `test`.
+- **Where a push goes can be unknown, and unknown asks.** It's unknown when anything in the command
+  changes a push, pull, merge, branch, remote, rebase, url or include setting (`-c`, `git config`,
+  `GIT_CONFIG_*`, `HOME=`, a command or script that names a git config file and isn't known to only
+  read), a remote or an upstream. `src:dst` always says where it goes, so
+  `git push origin HEAD:feat/x` stays silent. Otherwise the repo's
+  `push.default` (`matching` and `upstream` too), `remote.<name>.push` and `mirror` are followed.
+  With such a change a pull on `main` asks as well. A write to a `.git/HEAD` makes
+  the branch unknown in every repo.
+- `git pull --ff-only <url> main` counts as the remote's own copy only when the URL is the
+  remote's, as `https://host/path`, `ssh://user@host/path` or `user@host:path`.
+- **Known gaps**, silent and so left to auto mode: a commit in a directory named by a variable it
+  can't read; a switch or `cd` that runs and fails; a program that runs git itself (`make`, `gh`,
+  `python3 -c`, `ssh host git push`, a script file, `source`); a command whose name is in a
+  variable (`"$BIN" push`); branch names `xargs` adds; another `git` earlier in `PATH`; aliases in
+  git's config and files it includes; `git rebase`, `reset`, `branch -f`, `update-ref` and
+  `fetch origin x:main`; and a repo cloned or worktree added earlier in the same command.
+- git is asked once per repo, not once per command. A check that isn't done in 3 s asks, since past
+  the hook's 5 s timeout the command would go through. So does one that breaks off. Without `jq`
+  or `perl` there's no check.
 
 `post-edit-lint` runs a project's own `node_modules/.bin/eslint`, whose `eslint.config.*` is
 JavaScript, without a permission prompt, so it only does that for files inside the session's
@@ -112,7 +166,7 @@ sign-in, which could grant write access.
 ## Tests
 
 - `bash tests/run.sh` runs the shell tests (`tests/*.test.sh`) for the hook scripts,
-  `hooks/hooks.json`, `.mcp.json` and `cf-mcp-headers`. They need `bash`, `git` and `jq`.
+  `hooks/hooks.json`, `.mcp.json` and `cf-mcp-headers`. They need `bash`, `git`, `jq` and `perl`.
 - `claude plugin validate .` and `claude plugin validate ./plugins/unst` check the
   marketplace and the plugin. They need no credentials.
 - CI runs both on every PR, plus `shellcheck --severity=warning`.

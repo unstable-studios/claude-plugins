@@ -2,7 +2,8 @@
 
 ## Joints
 
-- **Every joint locates itself**: a rabbet, dado or Domino. Glue and nails
+- **Every glued joint locates itself**: a rabbet, dado or Domino. An applied
+  drawer front that has to be adjusted is screwed on instead. Glue and nails
   alone leave the position to the clamps, trays and drawer boxes included.
 - Give a drawer box sides that tie the front to the back. A front held only by
   brackets racks.
@@ -13,8 +14,9 @@
 
 ## One reference face
 
-Pick it once for the project: the **outside face**, unless the joint is hidden
-from there. Then:
+Pick it once for the project: the **outside face**. If the tool can't reach
+that face, use the opposite one and say so on the drawing, both halves alike.
+Then:
 
 - Both halves of a joint are dimensioned from the same face.
 - The position is a round, fixed number the tool can be set to, such as 6 mm

@@ -29,20 +29,27 @@ is settled.
 2. **Get the hardware in hand** (slides, hinges, inserts, supplies) and
    measure it. A catalog model or stand-in is not enough to drill for.
 3. **Design** (`references/design.md`), approved by Mike.
-4. **Freeze it.** A change after the first cut lists what it does to parts
-   already cut, labels, G-code and docs, and Mike agrees first.
+4. **Freeze it**, except sizes the design names as open until the dry fit,
+   such as drawer width. Those parts are cut in a second stage. Any other
+   change after the first cut lists what it does to parts already cut, labels,
+   G-code and docs, and Mike agrees first.
 5. **Shop document and labels** (`references/shop-docs.md`).
-6. **Cut one complete unit**, hand operations included, and dry fit it with
-   its real hardware. Stop here until Mike says it fits.
+6. **Cut one complete unit**, hand operations included: the carcass, dry fit,
+   then the parts sized from it. Dry fit it all with the real hardware. Stop
+   here until Mike says it fits. A one-off is its own first unit, with one
+   drawer or door done before the rest.
 7. **Cut the rest**, batched by setup (`references/machining.md`).
 8. **Dry fit, then assemble**, from the same document.
 
 ## Every plan includes
 
-Fill in all of these. A blank one is a question for Mike.
+Fill in all of these before the freeze; the print list follows it. Ask Mike
+for what only he knows, and work out the rest.
 
-- **Space:** measured width, depth, height; the design's size.
+- **Space:** measured width, depth and height at several points, doors and
+  drawers swinging or open, how it is anchored; the design's size.
 - **Hardware:** each item, measured or not, on hand or ordered.
+- **Open sizes:** what waits for the dry fit, and the sum that sets it.
 - **Joint table:** joint, rabbet/dado/Domino, reference face, position,
   depth, how it is fixtured. One row per joint, none left as glue only.
 - **Setup table:** machine, stock, hold-down, X/Y zero, Z zero, bits in
@@ -61,11 +68,12 @@ Ask with a recommendation:
 - Joint type where it shows, and any joint without a rabbet, dado or Domino.
 - Buying sheets, and which offcuts to use.
 - Recut or salvage, when a part goes wrong.
+- Z zero on the table or the material, once per project.
 
 ## Rules that held
 
-- **Measure from the outside face**, always as a fixed number. Never half the
-  measured thickness.
+- **Measure thickness positions from the outside face**, as a fixed number,
+  never half the measured thickness. `references/design.md` has the exception.
 - **Ply thickness shouldn't matter.** Overlap or trim hides the variation.
   Dadoes and rabbets are the exception: size them to measured stock.
 - **The size on a tag, drawing or cut sheet is the size to cut.** Mike cuts to
@@ -89,6 +97,8 @@ Ask with a recommendation:
   VCarve and G-code.
 - `references/shop-docs.md`: the one document, labels, stamps, deltas, the
   USB copy, stock and offcuts, the cut record.
+- `scripts/usb-copy.sh`: puts G-code on a USB drive. "USB drives" in
+  `references/shop-docs.md` says how.
 - `references/lessons.md`: mistakes already caught once. Read it before the
   first cut and before any recut.
 
@@ -96,7 +106,7 @@ Ask with a recommendation:
 
 - `unstable-studios/vectric-config` has the post processors, the bit
   inventory, the Masso tool table and the setup sheet template. Its README
-  says how each is installed. Tool numbers and feeds come from there.
+  says how each is installed. Tool numbers come from there.
 - The vtdb-editor app is the source of truth for the tool library and feeds.
   Match tools by uuid, never by name.
 - The workshop app lists sheets and offcuts on hand.

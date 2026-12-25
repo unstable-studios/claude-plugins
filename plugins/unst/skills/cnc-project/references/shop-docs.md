@@ -47,15 +47,21 @@ and links before sending it.
 
 ## USB drives
 
-From this skill's folder:
+From the project, with the script's full path:
 
 ```bash
-bash scripts/usb-copy.sh <G-code folder> <drive name>
+bash <this skill's folder>/scripts/usb-copy.sh <G-code folder> <drive name>
 ```
 
-It copies the `.nc` files, removes macOS's `._` files and `.DS_Store`,
-compares every copy, lists G-code on the drive that the folder no longer has,
-and ejects. Give Mike the `NOT IN SOURCE` list and ask before deleting any.
+It copies the `.nc` files, removes macOS's `._` files and `.DS_Store`, remounts
+the drive to compare every copy, and ejects. The drive name is the one Finder
+shows; only an external FAT or exFAT drive is accepted.
+
+- `WOULD REPLACE`: a different file has that name, and nothing was copied.
+  Check it is an old version, not another project's, then add `--replace`.
+- `NOT IN SOURCE`: G-code on the drive that the folder doesn't have. Tell Mike.
+  If he says to delete it, he plugs the drive back in.
+
 Finder and plain `cp` leave `._` files behind, `cp -X` included. For MASSO Link,
 send the `.nc` alone.
 
@@ -68,8 +74,8 @@ says.
 
 - The plan names the workshop piece for each blank, and the sheets to buy.
   Pull a new snapshot first: an old one names pieces that are gone.
-- When he says a part is cut, that also means its piece is used. Ask one
-  question with it: "Anything left worth keeping?", with the size you expect.
+- When the last blank from a piece is cut, the piece is used. Ask one question
+  then: "Anything left worth keeping?", with the size you expect.
 - An offcut counts if it is at least 150 mm wide and 300 mm long. Smaller is
   scrap and isn't tracked.
 - Sizes in the app are measured, not worked out. Mark an expected size as
@@ -81,8 +87,9 @@ says.
 
 ## Cut record
 
-A file in the repo, one entry per part: cut, machined, hand work, dry fit,
-installed, with dates. Update it in the same turn Mike reports something, and
+A file in the project repo, one entry per part: cut to size, machined, hand
+work, dry fit, installed, with dates. "It's cut" for a CNC part means
+machined; hand work stays open until he says so. Update it in the same turn Mike reports something, and
 read it before saying what is left. If his report doesn't match a code, ask
 which.
 

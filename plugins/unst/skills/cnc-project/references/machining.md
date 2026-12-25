@@ -17,8 +17,8 @@ them. Snapping a tab splits the show face.
 
 Name the method in every setup row.
 
-- **Vacuum table with stops:** good for finished rectangles. Holes stop short
-  of a bare table. Narrow parts give little hold: push on the first one before
+- **Vacuum table with stops:** good for finished rectangles. On a bare table,
+  holes stop about 0.5 mm short, and finishing them by hand is its own row. Narrow parts give little hold: push on the first one before
   cutting.
 - **MATCHFIT spoilboard (coming):** draw each clamp and its no-go zone, at
   clamp height plus the collet nut, and keep rapids out of it. Ask for the
@@ -29,19 +29,23 @@ Name the method in every setup row.
 
 - **One Z zero convention per project**, in every setup row and G-code header.
   A file that breaks it says so first, in capitals.
-- Through cuts and vacuum work suit zero on the table; pockets measured from
-  the face suit zero on the material. The choice is per project, not per file.
-- Re-zero Z on each sheet. Run the first file of a new kind in the air.
-- Before unloading, measure one pocket per bit against the setup row. Off by
-  more than 0.2 mm: fix Z and rerun in place.
+- Recommend the material for mostly pockets, since their depth is from the
+  face, and the table for mostly holes and through cuts. With table zero, a
+  pocket's depth is off by any error in the stock thickness.
+- Zeroing on the material: re-zero for every part or sheet.
+- Run the first file of a new kind in the air.
+- Before unloading, measure one pocket per bit against the setup row. More than
+  0.2 mm shallow: fix Z and rerun in place. Too deep, or already unloaded:
+  stop, measure every part from that setup, and ask Mike whether to recut or
+  salvage. In a setup with only holes, measure one hole.
 
 ## Holes
 
 | Hole | How |
 |---|---|
 | Bigger than the bit | Pocket it with the end mill already loaded |
-| Same size as the bit, position matters | Twist drill, about 3,000 rpm, full-retract pecks |
-| Pilot, position matters, no spare bit change | Peck the surface about 1 mm as a mark, drill by hand to depth |
+| Same size as the bit, finished on the CNC | Twist drill, about 3,000 rpm, full-retract pecks |
+| Pilot, finished by hand anyway | Peck the surface about 1 mm with the bit already loaded, drill by hand to depth |
 | Same size as the end mill, no drill to hand | Plunge at low rpm, never at the routing speed: it burns |
 
 Marks and hand-drilled holes are rows in the hand operations, or they get
@@ -63,8 +67,10 @@ missed.
   toolpath.
 - Existing VCarve files rapid to X0 Y0 after the spindle starts. Keep that
   corner clear.
-- Before a file goes to the shop, check it by script: bits in order, deepest
+- Before a file goes to the shop, check it by script (write a
+  small one if the project has none): bits in order, deepest
   Z per bit, no rapid below the surface, extents inside the blank.
 - A G-code file written by hand follows the installed post's header and
   footer, says so in a comment, and gets the same check.
-- When a sheet is posted again, the old file comes off every USB drive.
+- When a sheet is posted again, the old file has to come off every USB drive:
+  see "USB drives" in `shop-docs.md`.

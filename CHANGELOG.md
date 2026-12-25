@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.13](https://github.com/unstable-studios/claude-plugins/compare/v0.1.12...v0.1.13) (2026-12-25)
+
+
+### Features
+
+* **skills:** add the cnc-project skill ([#61](https://github.com/unstable-studios/claude-plugins/issues/61)) ([fe8ee9a](https://github.com/unstable-studios/claude-plugins/commit/fe8ee9aad02574fbc7fe13877076d2f751cf6c0f))
+
+
+### Bug Fixes
+
+* **hooks:** nudge when the spec-kit marker can't be created ([#64](https://github.com/unstable-studios/claude-plugins/issues/64)) ([9f44e42](https://github.com/unstable-studios/claude-plugins/commit/9f44e421cd279d885f98206c0dacc5452a666473))
+* **sweep:** read path-scoped rules and add commits instead of force-pushing ([#63](https://github.com/unstable-studios/claude-plugins/issues/63)) ([6ebc35e](https://github.com/unstable-studios/claude-plugins/commit/6ebc35ea35c6f3e04537a5e2c8971f3477826487))
+
 ## [0.1.12](https://github.com/unstable-studios/claude-plugins/compare/v0.1.11...v0.1.12) (2026-12-23)
 
 

@@ -13,7 +13,10 @@ closes no issue: say what it's for in one line>`. Round `<round>`.
 Repo checkout (read-only, don't change it): `<path>`. Diff: `gh pr diff <n> -R <owner>/<repo>`;
 head and branch: `gh pr view <n> -R <owner>/<repo> --json headRefOid,headRefName`. Read the
 repo's CLAUDE.md, the issue and its comments, and surrounding code with
-`git -C <path> fetch origin && git -C <path> show origin/BRANCH:FILE`.
+`git -C <path> fetch origin && git -C <path> show origin/BRANCH:FILE`. If it has
+`.claude/rules/`, those don't load on their own: for each file you review, run
+`git -C <path> grep -l '<module>' origin/BRANCH -- .claude/rules`, and read the hits and any rule
+whose `paths:` match the file (or that has no `paths:`).
 `<Round 2 or later: the earlier reviewed head SHA, what each earlier round found, and which
 findings the author says are fixed. After a bot rebase: compare the new diff with the diff at
 that earlier head.>`

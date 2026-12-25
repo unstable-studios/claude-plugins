@@ -11,7 +11,9 @@ PRs into main. You do not merge anything.
 You may get further batches, fix-ups and stack syncs by message after you report.
 
 **Repo conventions:** `<merge method, label set, test/lint commands, release-please yes/no>`.
-Read the repo's CLAUDE.md before starting.
+Read the repo's CLAUDE.md before starting. If it has `.claude/rules/`, those don't load on their
+own in your worktree: for each file you change, run `grep -l '<module>' .claude/rules/*.md`, and
+read the hits and any rule whose `paths:` match the file (or that has no `paths:`).
 
 **Known pitfalls in this repo** (from recent review comments; read those threads too):
 `<e.g. live regions keep one mounted node; focus moved from code matches :focus-visible; IME

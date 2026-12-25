@@ -8,7 +8,7 @@ and build the server first.
 
 ## Read first
 
-- The web repo's README, CLAUDE.md, `docs/` and OpenAPI document.
+- The web repo's README, CLAUDE.md, `.claude/rules/`, `docs/` and OpenAPI document.
 - Its multi-user rules. They apply to every server change you make.
 - Which Auth0 tenant it uses and where its clients are defined (`infra/`).
   The project's template answers say which.

@@ -230,7 +230,7 @@ asks.
 - Per repo: working tree clean, on main, `git pull --ff-only`. Dirty tree → don't touch it, note it.
 - `gh auth status`; `gh stack --help` answers (it needs Git 2.36 or later) (else `gh extension install github/gh-stack`); Rabbithole tools reachable (`mcp__rabbithole__list_tags`); SSH to
   echo-turbine and echo-macaroni answers.
-- Read each repo's CLAUDE.md, CONTRIBUTING, `release-please-config.json`, and recent merged PRs
+- Read each repo's CLAUDE.md (and list its `.claude/rules/`, if any), CONTRIBUTING, `release-please-config.json`, and recent merged PRs
   to learn its conventions, merge method and label set.
 - Read `~/src/blockers.md` and relevant memories for these repos.
 

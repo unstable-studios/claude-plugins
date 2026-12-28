@@ -26,9 +26,10 @@ doesn't settle, stop before coding that part and report the question as a held i
 (`needs-input`, see Rules).
 
 For each issue:
-1. Comment on the issue that work started; assign it with `gh issue edit <n> -R <owner>/<repo> --add-assignee @me` if that's the repo's
-   habit; apply labels and milestone if missing, and a priority label (rule 8 in SKILL.md) if
-   the issue has none and the repo has the labels.
+1. Comment on the issue that work started, which claims it; don't assign it, and don't @mention
+   Mike or request his review on it or its PR (each emails him). Apply labels
+   and milestone if missing, and a priority label (rule 8 in SKILL.md) if the issue has none and
+   the repo has the labels.
 2. Make a worktree for the branch, never work in the main checkout:
    `git -C <path> worktree add ~/.cache/sweep/<repo>/<branch> -b <type>/<short-description> <base>`,
    where `<base>` is `origin/main`. A stack lives in one worktree: for its first issue, make the
@@ -75,7 +76,8 @@ For each issue:
    with `gh pr checks <n> -R <owner>/<repo> --json name,bucket`, not from the tail of the watch
    output. Report a PR green only when checks are listed and every bucket is `pass` or
    `skipping`; an empty list means checks haven't registered yet.
-6. Comment the PR link on the issue. Edit the issue body if scope changed.
+6. Comment the PR link on the issue, unless the issue already mentions Mike (`Closes #N` links
+   it, and a comment would email him). Edit the issue body if scope changed.
 
 Before pushing more commits to an existing PR branch, check the PR is still open
 (`gh pr view <n> -R <owner>/<repo> --json state`). If it merged, start a new branch from main.

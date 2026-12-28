@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.14](https://github.com/unstable-studios/claude-plugins/compare/v0.1.13...v0.1.14) (2026-12-28)
+
+
+### Bug Fixes
+
+* **sweep:** email Mike only for what waits on him ([#66](https://github.com/unstable-studios/claude-plugins/issues/66)) ([385d077](https://github.com/unstable-studios/claude-plugins/commit/385d0771e9dc1533df1fb9b5069e35886eaf08c2))
+
 ## [0.1.13](https://github.com/unstable-studios/claude-plugins/compare/v0.1.12...v0.1.13) (2026-12-25)
 
 

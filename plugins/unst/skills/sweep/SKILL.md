@@ -182,10 +182,10 @@ asks.
    prompt and denial (time, agent, command shape, answer, scope idea) as it happens, in `permissions.md` in the scratchpad next to the run log;
    subagents can't see the prompts they trigger, so ask the agent what it ran. Record a
    command's shape with any secret value redacted, never the value.
-8. **Issue hygiene as you go.** Assign issues the way the repo already does (check
-   `gh issue list -R <owner>/<repo> --json number,assignees`; `gh issue edit <n> -R <owner>/<repo> --add-assignee @me` for issues you take), apply
-   existing labels (`gh label list -R <owner>/<repo>`), set milestones per phase, comment progress and link the
-   PR, and edit the issue body when scope changes. Close a duplicate only if the user opened it
+8. **Issue hygiene as you go.** Never assign an issue or PR to the user or request their
+   review: each one emails them every later comment and state change. The "work started" comment
+   claims an issue. Apply existing labels (`gh label list -R <owner>/<repo>`), set
+   milestones per phase, comment progress and link the PR, and edit the issue body when scope changes. Close a duplicate only if the user opened it
    or this run did; otherwise comment the link and list it in Checkpoint B's "Not waiting on you" line. Every issue the
    run files (from notes or mid-run) and every issue a worker takes that has none, in an
    `unstable-studios` repo without the `client-work` topic (the board's repos; see
@@ -209,7 +209,8 @@ asks.
    - Issues only: the tracker queues a run from a comment on an open labeled issue, never on a
      PR. Both kinds for a held PR go on its linked issue (or a new one), and that issue gets the
      label; the PR gets a comment linking to it. A held item with no issue gets one.
-   - Comment once, what the user needs to do or decide. In an `unstable-studios` repo it posts
+   - Comment once, starting with `@mkhnsn` (the mention is what emails the user), what the user
+     needs to do or decide. In an `unstable-studios` repo it posts
      as the Claude Sessions bot, which the tracker ignores, so it isn't taken for the user's
      answer even on an item that already has the label. For `needs-action`, the comment is a
      `- [ ]` checklist of exact names and values to set, never secret values. Then `gh issue edit <n> -R <owner>/<repo>

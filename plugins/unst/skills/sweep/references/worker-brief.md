@@ -76,7 +76,8 @@ For each issue:
    with `gh pr checks <n> -R <owner>/<repo> --json name,bucket`, not from the tail of the watch
    output. Report a PR green only when checks are listed and every bucket is `pass` or
    `skipping`; an empty list means checks haven't registered yet.
-6. Comment the PR link on the issue. Edit the issue body if scope changed.
+6. Comment the PR link on the issue, unless the issue already mentions Mike (`Closes #N` links
+   it, and a comment would email him). Edit the issue body if scope changed.
 
 Before pushing more commits to an existing PR branch, check the PR is still open
 (`gh pr view <n> -R <owner>/<repo> --json state`). If it merged, start a new branch from main.

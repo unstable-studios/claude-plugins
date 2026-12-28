@@ -184,8 +184,8 @@ asks.
    command's shape with any secret value redacted, never the value.
 8. **Issue hygiene as you go.** Never assign an issue or PR to the user, request their
    review, or @mention them outside rule 9: each one emails them every later comment and state
-   change. The "work started" comment claims an issue. Once an issue mentions them, put progress
-   on the PR instead. Apply existing labels (`gh label list -R <owner>/<repo>`), set
+   change. The "work started" comment claims an issue. Once an issue mentions them, post
+   only that claim there and put progress on the PR. Apply existing labels (`gh label list -R <owner>/<repo>`), set
    milestones per phase, comment progress and link the PR, and edit the issue body when scope changes. Close a duplicate only if the user opened it
    or this run did; otherwise comment the link and list it in Checkpoint B's "Not waiting on you" line. Every issue the
    run files (from notes or mid-run) and every issue a worker takes that has none, in an
@@ -264,7 +264,8 @@ Per repo: ordered batches of issues (drafts included), which stack, size estimat
 what needs a running app or device, and what an agent can't do (hardware hand work, accounts,
 purchases, App Store Connect, production deploys, infra applies). Skip issues labeled for
 design/discussion, assigned to someone else, or claimed by another session (a "work started"
-comment from the last day, or an open branch or PR for it) unless asked. An issue with empty acceptance
+comment, or a push to its branch or PR, from the last day) unless asked. An older unfinished PR of
+mine is finished first (Phase 1), not skipped. An issue with empty acceptance
 criteria or an open product, design or safety question isn't planned as work: its question goes
 into Checkpoint A. UI, sync, account and billing batches get an `opus` worker; their brief lists
 the repo's known pitfalls (from recent review comments) up front.

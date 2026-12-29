@@ -31,6 +31,9 @@ Design: mkhnsn/dotfiles#192 (decisions comment).
   update the skill when one changes. The older board repos are described, never named.
 - `skills/cnc-project` holds judgment plus `scripts/usb-copy.sh`. Posts, bits and the Masso tool
   table live in `vectric-config`; the earlier project repo is described, never named.
+- `skills/app-restructure` holds judgment only: how to review and rearrange an app that grew
+  one feature at a time. The first app it was done on is described, never named. Its header
+  says which parts are proved and which are still a plan; update that as the work finishes.
 - `plugin.json` `version` pins installs; release-please bumps it (`extra-files`). Don't edit
   it by hand.
 

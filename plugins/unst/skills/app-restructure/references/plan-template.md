@@ -4,7 +4,9 @@ One Markdown file in the app's repo (`docs/design/app-structure.md`), on a
 docs branch, merged as its own PR before any code. It is kept current: each
 later decision is a small docs PR that edits it.
 
-Sections, in order. Each line says what the section holds.
+Sections, in order. Each line says what the section holds. The first
+app's plan differs in small ways (three separate goals headings, a status
+paragraph); follow this outline, not its headings.
 
 ## Status
 
@@ -23,8 +25,9 @@ structure still says and what it should say.
   (file and line, pixel heights, counts) and what a person experiences.
 - **Polish, fixable without the restructure:** a list. It becomes one
   issue that can be worked at any time.
-- **Stories:** each everyday story, the screens it takes today, and where
-  it is answered in the new structure.
+- **Stories:** only where the app has no user stories document. Each
+  everyday story, the screens it takes today, and where it is answered in
+  the new structure. Where it has one, the Status paragraph links to it.
 - **What is in good shape:** the parts the review found sound. Not "what
   we will reuse": Mike hasn't cleared them yet.
 
@@ -75,8 +78,8 @@ pick, and why.
 
 ## Phases
 
-A table: phase, what ships, which goal or anti-goal it serves. Each phase
-ships alone. Say plainly which phase is the first to redraw a page.
+A table: phase, what ships, which findings it answers. Each phase ships
+alone. Say plainly which phase is the first to redraw a page.
 
 ## Decisions
 

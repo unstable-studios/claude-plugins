@@ -72,9 +72,10 @@ new UI. Ask for:
    the current-item context, drafts and saving, undo, sync, roles,
    redirects for old addresses, lazy loading. For each: where it is
    mounted, what it assumes about routes, what breaks if they move.
-3. **Addresses held outside the app.** Printed codes, emails, firmware,
-   other apps, share and invite links, the sign-in callback. Have it grep
-   the server and packages for where addresses are built.
+3. **Addresses held outside the app.** Printed codes, emails, firmware, a
+   browser extension, other apps, share and invite links, the sign-in
+   callback. Have it grep the server and packages for where addresses are
+   built. You grep for each one again before the plan relies on it.
 4. **Test coupling.** Sample ten browser tests: how do they find things?
    What share would need rewriting if only the frame changed, if pages
    moved to new addresses, if page contents were recomposed?

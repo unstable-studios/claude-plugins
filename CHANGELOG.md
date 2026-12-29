@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.15](https://github.com/unstable-studios/claude-plugins/compare/v0.1.14...v0.1.15) (2026-12-29)
+
+
+### Features
+
+* **skills:** add the app-restructure skill ([#68](https://github.com/unstable-studios/claude-plugins/issues/68)) ([32d5473](https://github.com/unstable-studios/claude-plugins/commit/32d547369e0841bd93c0b5908ce443583d83e5d1))
+
+
+### Bug Fixes
+
+* **hooks:** catch every write to main in the repo a command targets ([#58](https://github.com/unstable-studios/claude-plugins/issues/58)) ([46041b4](https://github.com/unstable-studios/claude-plugins/commit/46041b4a2440aaf51ef5b78cc524159b47708a24))
+
 ## [0.1.14](https://github.com/unstable-studios/claude-plugins/compare/v0.1.13...v0.1.14) (2026-12-28)
 
 

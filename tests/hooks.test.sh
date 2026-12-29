@@ -87,10 +87,399 @@ git commit -m x" "here-string is not a heredoc" ask
 g "$T/main" 'echo $((1<<n))
 git push' "arithmetic shift is not a heredoc" ask
 g "$T/feat" "git --git-dir $T/main/.git --work-tree $T/main commit -m x" "--git-dir of a main repo asks" ask
-g "$T/main" "git --work-tree=$T/feat commit -m x" "--work-tree= of a branch checkout is silent" silent
+g "$T/main" "git --work-tree=$T/feat commit -m x" "--work-tree= doesn't move the commit off main" ask
 g "$T/feat" "pushd $T/main && git commit -m x" "pushd to main asks" ask
 g "$T/main" "git push origin \\
   feat/x" "continued refspec is read" silent
+
+# Every form of #6 and #24 naming another checkout (@T@/@R@): from a branch it asks when that one
+# is on main, from main it's silent when that one is on a branch.
+mkdir -p "$T/a b"
+repo "$T/a b/main" main
+repo "$T/a b/feat" feat/x
+git -C "$T/main" worktree add -q -b feat/wt "$T/wt-feat"
+git -C "$T/feat" worktree add -q -b main "$T/wt-main"
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  f=${f//@T@/$T}
+  g "$T/feat" "${f//@R@/main}" "to main: $f" ask
+  g "$T/main" "${f//@R@/feat}" "to a branch: $f" silent
+done <<'FORMS'
+/usr/bin/git -C @T@/@R@ commit -m x
+git --no-pager -C @T@/@R@ commit -m x
+git -c user.name=t -p -C @T@/@R@ push origin HEAD
+git -c "user.name=A B" -C @T@/@R@ commit -m x
+git -C @T@ -C @R@ commit -m x
+git -C ../@R@ commit -m x
+cd @T@ && cd @R@; git push
+(cd @T@/@R@ && git commit -m x)
+git --git-dir=@T@/@R@/.git commit -m x
+git --git-dir @T@/@R@/.git push
+cd @T@; GIT_DIR=@R@/.git git commit -m x
+/usr/bin/env -u FOO -C @T@/@R@ git commit -m x
+sudo -D @T@/@R@ git commit -m x
+sudo -u me --chdir=@T@/@R@ git push
+D=@T@/@R@; cd "$D" && git commit -m x
+D=@T@/@R@; git -C "$D" push origin HEAD
+D="$(cd @T@/@R@ && pwd)"; git -C "$D" push origin HEAD
+D="$(git -C @T@/@R@ rev-parse --show-toplevel)"; cd "$D" && git commit -m x
+dash -c 'git -C @T@/@R@ commit -m x'
+G="git -C @T@/@R@"; $G commit -m x
+for r in @R@; do git -C "@T@/$r" commit -m x; done
+echo "$(git -C @T@/@R@ commit -m "a b")"
+x=`git -C @T@/@R@ push`
+echo $(( $(git -C @T@/@R@ push; echo 0) + 0 ))
+bash -c "cd @T@/@R@ && git commit -m x"
+bash -ec 'cd "$1" && git push' _ @T@/@R@
+xargs -I{} sh -c 'git -C @T@/@R@ commit -m {}'
+find . -name x -exec sh -c 'git -C @T@/@R@ push' \;
+find . -name x -exec git -C @T@/@R@ commit -m x \;
+eval "cd @T@/@R@; git commit -m x"
+watch -n 5 "git -C @T@/@R@ push"
+su -c "git -C @T@/@R@ commit -m x"
+bash <<< "git -C @T@/@R@ commit -m x"
+printf 'cd @T@/@R@\ngit push\n' | sh
+git -C @T@/@R@ -c alias.ci=commit ci -m x
+git -C @T@/@R@ submodule foreach 'git commit -m x'
+'git' -C @T@/@R@ "commit" -m x
+FORMS
+g "$T/feat" "git -C $T/wt-main commit -m x" "a worktree on main asks" ask
+g "$T/feat" "git --git-dir=$T/wt-main/.git commit -m x" "--git-dir of a worktree on main asks" ask
+g "$T/main" "git -C $T/wt-feat commit -m x" "a worktree on a branch is silent" silent
+g "$T/main" "cd $T/wt-feat && git commit -m x && git push -u origin HEAD" "work in a worktree is silent" silent
+g "$T/main" "$(printf 'git -C %s \\\n  commit -m x' "$T/feat")" "a continued command is read" silent
+g "$T/feat" "$(printf "bash -s <<'EOF'\ncd %s/main\ngit commit -m x\nEOF" "$T")" "a here-document fed to a shell asks" ask
+g "$T/feat" "$(printf 'cat <<EOF\n$(git -C %s/main push)\nEOF' "$T")" "\$( ) in a here-document asks" ask
+g "$T/main" "$(printf "cat <<'EOF'\n\$(git push)\nEOF")" "\$( ) in a quoted here-document is text" silent
+
+for c in "git -C '$T/a b/main' commit -m x" "cd '$T/a b/main' && git commit -m x" "GIT_DIR=$T/main/.git git commit -m x" \
+  "export GIT_DIR=$T/main/.git; git commit -m x" "env --chdir=$T/main git commit -m x"; do
+  g "$T/feat" "$c" "to main: ${c//$T\//}" ask
+done
+
+# Asks the first reading makes that aren't about main. They stay until Mike drops them. `\n` is a
+# newline. The first 20 came from comparing the two readings on generated commands.
+mkdir -p "$T/main/sub"
+while IFS= read -r f; do
+  f=${f//@T@/$T}
+  g "$T/main" "$(printf '%b' "$f")" "kept: $f" ask
+done <<'KEPT'
+git switch main && git --git-dir "../feat"/.git commit -m x
+git checkout main && ! git --git-dir "../feat"/.git commit -m x
+git -C $(git rev-parse --show-toplevel) switch -c q && git push --tags
+echo 'a b' && git -C $(git rev-parse --show-toplevel) switch -c q\ngit push origin
+true \\\n && git -C $(git rev-parse --show-toplevel) switch -c q; git --no-pager -c a.b=c commit
+git checkout nope && git -C $(git rev-parse --show-toplevel) switch -c q &&\n  time git commit --amend
+for i in 1 2; do cd @T@/main; done | git -C . checkout main \\\n && sudo git --git-dir ../feat/.git commit -m x
+git checkout main\ngit --git-dir "../feat"/.git commit -m x
+git switch main && git --git-dir "../feat"/.git commit -m "a b"
+B=feat/x && git -C $(git rev-parse --show-toplevel) switch -c q &&\n  git commit -m x
+git -C "$(mktemp -d)" checkout main && [ -d x ] \\\n && git --git-dir "../feat"/.git commit -m x
+git -C . checkout main | git checkout -t origin/main && env A=1 git --git-dir "../feat"/.git commit -m x
+git switch -c fix/z origin/main; git checkout main && for i in 1; do git --git-dir "../feat"/.git commit -m x; done
+git -C $(git rev-parse --show-toplevel) switch -c q; echo $(git push origin @)
+git -C $(git rev-parse --show-toplevel) switch -c q \\\n && echo $(git push origin)
+git -C $(git rev-parse --show-toplevel) switch -c q\ntest -n "$X" && git status \\\n && git push --tags
+echo "git push; cd ../main" && git -C $(git rev-parse --show-toplevel) switch -c q && A=1 git push origin
+git checkout nope & git -C $(git rev-parse --show-toplevel) switch -c q && [ -d x ] || /usr/bin/git commit -m x
+git -C $(git rev-parse --show-toplevel) switch -c q &&\n  for i in 1; do git -C "$(git rev-parse --show-toplevel)" commit -m x; done
+git switch --create fix/n | git checkout -t origin/main && xargs git --git-dir @T@/feat/.git commit -m x
+git -C "@T@/a b/feat" commit -m x
+cd "@T@/a b/feat" && git commit -m x
+GIT_DIR=@T@/feat/.git git commit -m x
+export GIT_DIR=@T@/feat/.git; git commit -m x
+env --chdir=@T@/feat git commit -m x
+echo x >/dev/null; cd ../feat && git commit -m x
+echo x >/dev/null; git switch -c fix/y && git commit -m x
+git switch --create fix/y && git commit -m x
+git checkout -b fix/y && cd sub && git commit -m x
+git status # then; git commit -m x
+cat <<'---'\ngit commit -m x\n---
+cd "$(git -C ../feat rev-parse --show-toplevel)" && git commit -m x
+cd -P ../feat && git commit -m x
+KEPT
+g "$T/feat" "(cd $T/main && git status); git commit -m x" "kept: cd to main in a subshell, then commit" ask
+
+# The other commands that write to the branch.
+for c in 'merge feat/x' 'merge --ff-only feat/x' 'cherry-pick abc' 'revert HEAD' 'am x.patch' 'pull' 'pull --rebase' 'pull origin feat/x' 'subtree pull --prefix x o r'; do
+  g "$T/main" "git $c" "git $c on main asks" ask
+  g "$T/feat" "git $c" "git $c on a branch is silent" silent
+done
+for c in 'merge --abort' 'cherry-pick --abort' 'am --quit' 'cherry-pick -n abc' 'merge --ff-only origin/main' 'pull --ff-only'; do
+  g "$T/main" "git $c" "git $c on main is silent" silent
+done
+g "$T/feat" "git switch main && git merge --ff-only feat/x && git push" "switch to main, merge and push asks" ask
+g "$T/feat" "git checkout main && git pull --ff-only && git branch -d feat/x && git push origin --delete feat/x" "cleanup after a merge is silent" silent
+# A pull of main that can only fast-forward doesn't make a commit; with a local one it can.
+git clone -q "$T/main" "$T/clone"
+git clone -q "$T/main" "$T/clean"
+g "$T/clone" "git pull -q" "pull of main with nothing local is silent" silent
+g "$T/clone" "git pull origin main" "pull origin main with nothing local is silent" silent
+g "$T/clone" "git pull --no-ff" "pull --no-ff asks" ask
+g "$T/clone" "git pull fork main" "pull of main from another remote asks" ask
+git -C "$T/clone" config pull.ff false
+g "$T/clone" "git pull" "pull with pull.ff=false asks" ask
+git -C "$T/clone" config pull.ff only
+g "$T/clone" "git pull" "pull with pull.ff=only is silent" silent
+git -C "$T/clone" config --unset pull.ff
+git -C "$T/clone" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m local
+g "$T/clone" "git pull -q" "pull of main with a local commit asks" ask
+
+# Anything in the command that can change what the pull does drops that.
+for c in 'git -c pull.ff=false pull' 'git -c branch.main.mergeOptions=--no-ff pull --ff-only' 'X=false git --config-env=pull.ff=X pull' 'git --config-env pull.ff=X pull' \
+  'git config pull.ff false; git pull' 'git config set merge.ff false && git pull' 'GIT_CONFIG_COUNT=1 git pull' 'echo x >> .git/config; git pull' 'git $OPTS pull' \
+  'git branch -u origin/feat/x main; git pull --ff-only' 'git remote set-url origin ../x; git pull' 'git pull --no-ff --ff-only' 'git pull --squash' 'git pull --ff-only origin feat/x' \
+  'git -c merge.ff=false merge --ff-only origin/main' 'git merge --ff-only --no-ff origin/main'; do
+  g "$T/clean" "$c" "not a plain fast-forward: $c" ask
+done
+for c in 'git pull' 'git pull --ff-only' 'git pull --rebase -q origin main' 'git switch main && git pull --prune'; do g "$T/clean" "$c" "plain fast-forward: $c" silent; done
+# The remote's own URL is the same remote, in any of its forms; another one isn't.
+url=$(git -C "$T/clean" remote get-url origin); git -C "$T/clean" remote set-url origin git@github.com:o/r.git
+for c in https://github.com/o/r.git ssh://git@github.com/o/r git@github.com:o/r.git; do g "$T/clean" "git pull -q --ff-only $c main" "pull from the remote's URL: $c" silent; done
+for c in https://github.com/x/r.git https://github.com/o/r2.git https://example.com/o/r.git http://github.com/o/r.git; do g "$T/clean" "git pull -q --ff-only $c main" "pull from another URL: $c" ask; done
+g "$T/clean" "git pull -q https://github.com/o/r.git main" "pull from the remote's URL without --ff-only" ask
+for c in github.com/o/r.git github.com:o/r.git ./github.com/o/r x/y@github.com:o/r evil@github.com:o/r.git ssh://evil@github.com/o/r.git @github.com:o/r https://github.com:o/r.git https://github.com:8443/o/r.git \
+  https://github.com/o/r.git/../../x/y https://github.com@example.com/o/r 'ext::sh -c git@github.com:o/r' git@github.com:/o/r; do g "$T/clean" "git pull -q --ff-only '$c' main" "not the remote's URL: $c" ask; done
+git -C "$T/clean" remote set-url origin "$url"
+git -C "$T/clean" config branch.main.mergeOptions --no-ff
+g "$T/clean" "git pull" "pull with mergeOptions in the config asks" ask
+git -C "$T/clean" config --unset branch.main.mergeOptions
+g "$T/clean" "git pull" "pull without it is silent again" silent
+
+# Pushes that name main, wherever they run.
+for c in 'HEAD:main' '+HEAD:refs/heads/main' '+main' 'main' 'master' 'HEAD:heads/main' ':main' 'feat/x main' "'refs/heads/*:refs/heads/*'" ':' '"$(git rev-parse --abbrev-ref origin/HEAD | cut -d/ -f2)"' 'HEAD:$B'; do
+  g "$T/feat" "git push origin $c" "push $c asks" ask
+done
+for c in 'HEAD' 'feat/x' 'HEAD:feat/x' '+feat/x' ':feat/old' 'v1.0.0' 'HEAD:feat/$B' 'main:feat/copy' "'refs/tags/*'" '"$(git branch --show-current)"' 'HEAD:$(git rev-parse --abbrev-ref HEAD 2>/dev/null)'; do
+  g "$T/feat" "git push -u origin $c" "push $c on a branch is silent" silent
+done
+g "$T/feat" "cd \$W && git push origin main" "push main from an unknown directory asks" ask
+g "$T/feat" "git push -o ci.skip --all origin" "push -o value --all asks" ask
+g "$T/feat" "B=main; git push origin \$B" "push of a variable set to main asks" ask
+g "$T/feat" "for b in feat/a main; do git push origin \$b; done" "push loop with main asks" ask
+g "$T/main" "for b in feat/a feat/b; do git push origin \$b; done" "push loop of branches is silent" silent
+g "$T/main" 'git push origin "$(git branch --show-current)"' "push \$(show-current) on main asks" ask
+g "$T/main" "git -C $T/feat push origin \"\$(git branch --show-current)\"" "push \$(show-current) of another checkout asks" ask
+g "$T/main" "git -C $T/feat push origin \"\$(git -C $T/feat branch --show-current)\"" "push \$(-C show-current) is silent" silent
+repo "$T/up" feat/u
+git -C "$T/up" remote add origin "$T/main"
+git -C "$T/up" update-ref refs/remotes/origin/main HEAD
+git -C "$T/up" config branch.feat/u.remote origin
+git -C "$T/up" config branch.feat/u.merge refs/heads/main
+git -C "$T/up" config push.default upstream
+g "$T/up" "git push" "push with main as the upstream asks" ask
+g "$T/up" "git push origin feat/u" "push of a branch with main as the upstream asks" ask
+git -C "$T/up" config --unset push.default
+g "$T/up" "git push" "push under the default config is silent" silent
+g "$T/up" "git -c push.default=upstream push" "push with push.default on the command line asks" ask
+g "$T/up" "git push origin HEAD" "push HEAD ignores the upstream" silent
+
+# Which branch: a switch counts for the whole repo, and one that may not run adds to it.
+mkdir -p "$T/feat/sub" "$T/main/sub"
+g "$T/feat" "git switch main && cd sub && git commit -m x" "switch to main, then cd in the repo asks" ask
+g "$T/feat" "git checkout -B main origin/main && git commit -m x" "checkout -B main asks" ask
+g "$T/feat" 'git switch "$(gh repo view -q .defaultBranchRef.name)" && git merge feat/x' "switch to an unreadable branch, then merge asks" ask
+g "$T/feat" 'git switch "$B"' "switch to an unreadable branch alone is silent" silent
+g "$T/main" 'git switch -c "fix/$(date +%s)" && git commit -m x' "a new branch named with a \$( ) is silent" silent
+g "$T/main" "git switch nope 2>/dev/null || git switch -c nope; git commit -m x" "switch or create is silent" silent
+g "$T/main" "for r in $T/main; do git -C \$r switch -c fix/y && git -C \$r commit -m x; done" "switch and commit in a loop is silent" silent
+g "$T/main" "if true; then cd $T/feat; fi; git switch -c fix/y; git -C $T/main commit -m x" "a switch in one of two directories doesn't clear the other" ask
+# A subshell or child process ends with its directory and variables, not with the branch it left.
+for c in '(git switch main) && git merge feat/x' 'x=$(git switch main); git merge feat/x' 'x="$(git switch main 2>&1)"; git commit -m x' 'echo `git checkout main`; git cherry-pick x' \
+  "bash -c 'git switch main'; git commit -m x" "env -S 'git switch main'; git commit -m x" 'git -c alias.s=switch s main; git commit -m x' "git -c alias.s='!git switch main' s; git revert x" \
+  '((git switch main)); git merge feat/x' '(git switch main) | cat; git merge feat/x' 'cat <(git switch main); git am x' '(cd sub && git switch main); git merge feat/x'; do
+  g "$T/feat" "$c" "still switched after a subshell: $c" ask
+done
+g "$T/main" '(git switch -c fix/y); git merge feat/x' "a new branch from a subshell is silent" silent
+g "$T/feat" "(cd $T/main; B=main); git merge \$B" "a subshell's directory ends with it" silent
+# Unknown asks. Every way to change the branch or git's config, in every kind of group, each pair
+# followed by one of the commands that depend on it, in turn. @X@ is the change.
+git -C "$T/feat" branch -q feat/other
+MAYBE=('true || (@X@)' 'test -n "$N" && (@X@)' 'test -n "$N" && { @X@; }' 'false || { @X@; }' '(@X@) | cat' '{ @X@; } & wait' 'true | @X@' 'if test -n "$N"; then @X@; fi'
+  'for i in $L; do @X@; done' 'case $N in a) @X@ ;; esac' 'false || x=$(@X@)' 'make && @X@' 'f() { @X@; }; test -n "$N" && f')
+SURE=('@X@' '(@X@)' '{ @X@; }' 'x="$(@X@)"' 'true && @X@' "bash -c '@X@'" "eval '@X@'" 'f() { @X@; }; f' 'if @X@; then :; fi' 'if true; then @X@; else @X@; fi')
+AFTER=('git commit -m x' 'git merge feat/z' 'git pull --no-rebase origin feat/z' 'git push' 'git push origin HEAD' 'git cherry-pick x')
+n=0
+after() { AFTER_CMD=${AFTER[n++ % ${#AFTER[@]}]}; }
+for x in 'git switch -c fix/y' 'git checkout -q -b fix/y origin/main' 'git switch feat/real' 'git branch -m fix/y' 'git symbolic-ref HEAD refs/heads/fix/y' 'git checkout --detach'; do
+  for f in "${MAYBE[@]}"; do after; c="${f//@X@/$x}; $AFTER_CMD"; g "$T/main" "$c" "may still be on main: $c" ask; done
+  for f in "${SURE[@]}"; do [[ $f == f\(\)* ]] && continue; c="${f//@X@/$x}; git merge feat/z"; g "$T/main" "$c" "left main: $c" silent; done
+done
+for x in 'git switch main' 'git checkout -q main' 'git checkout -qfB main origin/main' 'git switch --force-create=main' 'git symbolic-ref -m why HEAD refs/heads/main' 'git rebase origin/main main' 'git switch "$B"'; do
+  for f in "${MAYBE[@]}" "${SURE[@]}"; do after; c="${f//@X@/$x}; $AFTER_CMD"; g "$T/feat" "$c" "may be on main: $c" ask; done
+done
+for x in 'git config push.default matching' 'git config -f .git/config remote.origin.push HEAD:main' 'git branch -u origin/main' 'git remote set-url origin ../x' 'git pull --set-upstream origin main' \
+  'export GIT_CONFIG_COUNT=1' 'echo x >> .git/config'; do
+  for f in "${MAYBE[@]}" "${SURE[@]}"; do
+    f=${f//@X@/$x}
+    g "$T/feat" "$f; git push" "the push may go elsewhere: $f" ask
+    ((n++ % 4)) || [[ $f == f\(\)* ]] || g "$T/feat" "$f; git push origin HEAD:feat/x" "the push names its branch: $f" silent
+    ((n % 4)) || g "$T/clean" "$f; git pull" "the pull may do more: $f" ask
+  done
+done
+# Feature-branch work stays silent in all of them but functions, also when it's unclear which
+# feature branch.
+for x in 'git commit -m x' 'git push' 'git push -u origin HEAD' 'git pull --ff-only' 'git rebase -X theirs origin/main && git push --force-with-lease' 'git switch feat/other' 'git switch -c fix/y'; do
+  for f in "${MAYBE[@]}" "${SURE[@]}"; do [[ $f == f\(\)* ]] && continue; c="${f//@X@/$x}; git commit -m x && git push"; g "$T/feat" "$c" "on a branch: $c" silent; done
+done
+
+# Push settings on the command line and on disk.
+for c in 'git -c remote.origin.push=HEAD:refs/heads/main push origin' 'git -c remote.origin.push=refs/heads/feat/x:refs/heads/main push origin feat/x' 'git -c push.default=matching push' \
+  'git --config-env=push.default=X push' 'HOME=/x git push' 'git push $ARGS' 'git branch -u origin/main && git push'; do
+  g "$T/feat" "$c" "the push may go elsewhere: $c" ask
+done
+for c in 'git -c push.default=matching push origin HEAD:feat/x' 'git -c push.autoSetupRemote=true push' 'git -c user.name="$N" push' 'git config user.name "$N"; git push' 'git config --get push.default; git push' \
+  'git remote -v; git push' 'git remote set-head origin -a; git push' 'git config push.default matching; git commit -m x'; do
+  g "$T/feat" "$c" "the push goes to its own branch: $c" silent
+done
+conf() { git -C "$T/feat" config "$1" "$2"; g "$T/feat" "$3" "$1=$2: $3" "$4"; git -C "$T/feat" config --unset "$1"; }
+conf push.default matching 'git push' ask
+conf push.default matching 'git push origin feat/x' silent
+conf push.default current 'git push' silent
+conf remote.origin.mirror true 'git push' ask
+conf remote.origin.push HEAD:refs/heads/main 'git push' ask
+conf remote.origin.push 'refs/heads/*:refs/heads/*' 'git push' ask
+conf remote.origin.push 'refs/heads/*:refs/heads/*' 'git push origin feat/x' silent
+conf push.default upstream 'git switch -c fix/y --track origin/main; git push' ask
+
+# Refspecs on disk, with their +.
+for v in +HEAD:refs/heads/main '+refs/heads/*:refs/heads/*' +refs/heads/feat/x:refs/heads/main +main : +:; do conf remote.origin.push "$v" 'git push' ask; done
+for v in '+refs/heads/feat/*:refs/heads/feat/*' +HEAD:refs/heads/feat/x +HEAD; do conf remote.origin.push "$v" 'git push' silent; done
+# Settings from the environment, set without a command after them.
+for c in 'HOME=/x' 'XDG_CONFIG_HOME=/x' 'GIT_CONFIG_GLOBAL=/x' 'GIT_CONFIG_COUNT=1' 'HOME+=/x' 'read HOME < f' 'unset HOME' 'printf -v HOME /x' 'readonly HOME=/x' 'for HOME in /x; do :; done'; do
+  g "$T/feat" "$c; git push" "settings from the environment: $c" ask
+done
+g "$T/feat" 'X=/x; echo "$HOME"; git push' "other variables are silent" silent
+g "$T/main" "GIT_DIR=$T/feat/.git; git merge feat/z" "GIT_DIR that isn't exported may not count" ask
+# -- with nothing after it, or something that may be nothing.
+for c in 'git checkout main --' 'git switch main --' 'git switch -- main' 'git switch -q --end-of-options main' 'git checkout main -- $F' 'X=; git $X checkout main' 'set -- main; git switch $1'; do
+  g "$T/feat" "$c; git commit -m x" "switches to main: $c" ask
+done
+for c in 'git checkout main -- a.txt' 'git checkout -- main' 'git checkout main -- "$F"' 'F=a.txt; git checkout main -- $F' 'git checkout origin/main -- $F'; do
+  g "$T/feat" "$c; git commit -m x" "only paths: $c" silent
+done
+# Functions and aliases aren't followed. One with git in it asks, whether it's called or not, and so
+# does one that takes the name of git or of a command the guard follows.
+for b in '( git switch main )' '{ git status; }' '{ git switch main; } 2>/dev/null' 'if true; then git switch main; fi' 'for i in 1; do git switch main; done' 'case a in a) git switch main ;; esac' $'\n(\ngit switch main\n)' 'git switch main' \
+  '{ bash -c "git push"; }' '{ x=$(git fetch); }' '{ sudo git push; }' '{ f; git push; }' '{ [ $1 -gt 0 ] || return; f $(($1-1)); git push origin "$2"; }'; do
+  g "$T/feat" "f() $b"$'\n''git push' "function with git: f() ${b//$'\n'/ }" ask
+done
+for c in 'function f { git switch main; }' 'function f ( git switch main )' $'function f\n{ git switch main; }' 'git() { command git "$@"; }' 'git() { echo "$@"; }' 'command() { :; }' 'function sudo { "$@"; }' 'bash() { :; }' 'cd() { :; }' \
+  "alias git='git -C ../main'" 'alias git=hub' 'alias env="nice env"' 'alias a=b sudo=doas' 'alias ci="git commit"' 'f() { alias g=git; }' "eval 'f() { git push; }'"; do
+  g "$T/feat" "$c"$'\n'"git merge feat/z" "function or alias: ${c//$'\n'/ }" ask
+done
+# One without git may run its arguments, and may do what else is in it.
+g "$T/feat" 'retry() { n=$1; shift; until "$@"; do sleep 1; done; }; retry 3 git push origin HEAD:main' "a function's arguments are read" ask
+g "$T/main" 'x() { :; }; x git switch feat/real; git merge feat/z' "a function may not run its arguments" ask
+g "$T/feat" "f() { cd $T/main; }; f; git merge feat/z" "a function may cd" ask
+g "$T/feat" "f() { GIT_DIR=$T/main/.git; }; f; git merge feat/z" "a function may set GIT_DIR" ask
+g "$T/feat" 'f() { B=main; }; B=feat/x; f; git push origin $B' "a function may set a variable" ask
+g "$T/feat" 'f() { echo x >> .git/config; }; git push' "a function may write git's config" ask
+for c in 'f() { [ ${#1} -gt 5 ] && return; f "x$1"; }; f a' 'fib() { [ $1 -lt 2 ] && echo $1 || echo $(( $(fib $(($1-1))) + $(fib $(($1-2))) )); }; fib 9' 'walk() { for d in "$1"/*; do [ -d "$d" ] && walk "$d"; done; }; walk src' \
+  'retry() { "$@" || { sleep 1; retry "$@"; }; }; retry git fetch' 'log() { echo "$(date) $*"; }; log "git push origin main"' 'alias ll="ls -l"; ll' 'f() ( cd sub; ls ); f'; do
+  g "$T/feat" "$c; git commit -m x && git push -u origin HEAD" "function without git: $c" silent
+done
+g "$T/feat" "bash -c 'git \"\$@\"' _ push origin main" "an unreadable git command asks" ask
+g "$T/feat" 'for c in fetch push; do git $c origin main; done' "a git command that varies asks" ask
+
+# Writes to git's config files and HEAD, however they're spelled.
+for c in "sed -i 's/a/b/' .git/config" 'echo x | tee -a .git/config' $'cat >> .git/config <<EOF\n[push]\ndefault = matching\nEOF' "python3 -c \"open('.git/config','a').write('x')\"" $'python3 - <<\'EOF\'\nopen(".git/config","a").write("x")\nEOF' \
+  'perl -pi -e s/a/b/ ~/.gitconfig' 'mv x .git/config' 'ln -sf /x ~/.gitconfig' 'cd .git && cat >> config < x; cd ..' 'echo x > "$(git rev-parse --git-dir)/config"' 'dd if=x of=.git/config' 'echo x >> ~/.config/git/config' \
+  'echo x >> .git/config.worktree' 'echo x >> .git/./config' 'echo x >> .git//config' "sh -c 'echo x >> .git/config'" "node -e \"fs.appendFileSync('.git/config','x')\"" 'echo x >> $D/config'; do
+  g "$T/feat" "$c"$'\n'"git push" "writes git's config: ${c//$'\n'/ }" ask
+done
+for c in 'cat .git/config' 'cat < .git/config' 'grep url .git/config' 'cat .git/HEAD' 'echo "see .git/config"' 'git commit -m "docs: explain .gitconfig"' 'gh pr create --body "edit ~/.gitconfig"' 'echo x >> app/config' 'echo x > config' 'vim .gitconfig.example'; do
+  g "$T/feat" "$c; git push" "doesn't write git's config: $c" silent
+done
+# Only commands that can't write count as readers.
+for c in 'sort -o .git/config x' 'sort --output=.git/config x' "sed -n 'w .git/config' x" "sed 's/a/b/w .git/config' x" 'less -o .git/config x' 'rg --pre ./x foo .git/config' 'git diff --output=.git/config' 'git archive -o .git/config HEAD' \
+  'gh release download v1 -O .git/config' 'tee .git/conf* < x' 'cp x .GIT/config' 'awk 1 x .git/config'; do
+  g "$T/feat" "$c; git push" "may write git's config: $c" ask
+done
+# HEAD of any repo, wherever it is in the text.
+for c in 'echo x > .git/HEAD' "echo x > $T/main/.git/HEAD" 'echo x > $D/HEAD' 'cp x a/.git/config .git/HEAD' "python3 -c \"open('.git/config'); open('.git/HEAD','w')\""; do
+  g "$T/feat" "$c; git commit -m x" "writes HEAD: ${c//$T\//}" ask
+  g "$T/feat" "$c; git -C $T/feat merge x" "writes HEAD, then -C: ${c//$T\//}" ask
+done
+g "$T/main" '$SUDO git merge feat/z' "git after an unknown word asks" ask
+
+# From generated commands that were run for real: each of these moved main.
+g "$T/feat" 'g() { git switch main; }; g; g() { :; }; git merge feat/z' "defining a function doesn't call it" ask
+g "$T/main" 'git branch -m fix/y; g() { g() { git checkout -B main; }; g; }; g; git merge feat/z' "a function redefined while it runs asks" ask
+g "$T/main" 'g() { f() { git switch -c fix/y; }; f; }; git merge feat/z' "a function in a function isn't called either" ask
+g "$T/main" 'make && B=feat/real; git checkout $B; git merge feat/z' "a variable that may not be set asks" ask
+g "$T/main" 'true || git switch fix/q || git switch -c fix/q; git merge feat/z' "switch or create that may both be skipped asks" ask
+g "$T/feat" 'x="$(case a in a) git switch main ;; esac; git merge feat/z)"' "case in a \$( ) is read" ask
+g "$T/feat" 'git switch main; git checkout a.txt; git switch -; git switch -; git merge feat/z' "switch - goes back" ask
+g "$T/feat" 'git symbolic-ref HEAD refs/heads/main; git switch -; git merge feat/z' "switch - after symbolic-ref asks" ask
+g "$T/clean" 'git config branch.main.mergeOptions --no-ff; git pull' "a setting whose value is an option asks" ask
+g "$T/main" '((git switch -c fix/y)); git merge feat/z' "(( )) may be arithmetic, so it asks" ask
+g "$T/main" "true || eval 'git switch fix/q || git switch -c fix/q'; git merge feat/z" "switch or create in a skipped eval asks" ask
+for c in 'if make; then :; fi' '{ make; }' 'x=$(make)' '! true'; do g "$T/main" "$c && git switch -c fix/y"$'\n'"git merge feat/z" "$c can fail" ask; done
+for c in 'x=1' 'cd sub' 'echo hi' 'export A=$(make)'; do g "$T/main" "$c && git switch -c fix/y"$'\n'"git merge feat/z" "$c can't fail" silent; done
+g "$T/feat" 'make && git switch main && make && git switch feat/other; git merge feat/z' "a list that may stop on main asks" ask
+g "$T/main" "! test -d x && cd $T/feat; git merge feat/z" "a negated test may not run the cd" ask
+
+# Which directory: a cd that may not run leaves the old one possible.
+for c in "test -n \"\$CI\" && cd $T/feat; git commit -m x" "cd $T/main || cd $T/feat; git commit -m x" "(cd $T/feat && git status); git commit -m x" \
+  "if true; then cd $T/feat; fi; git commit -m x" "case x in y) cd $T/feat ;; esac; git commit -m x" "cd $T/feat | cat; git commit -m x" \
+  "cd $T/feat & git commit -m x" "f() { cd $T/feat; }; git commit -m x" "cd $T/feat; cd -; git commit -m x" "bash -c 'cd $T/feat'; git commit -m x"; do
+  g "$T/main" "$c" "still on main: ${c//$T\//}" ask
+done
+g "$T/main" "cd $T/feat || exit 1; git commit -m x" "cd or exit is silent" silent
+g "$T/main" "pushd $T/feat && git commit -m x && popd" "pushd, commit, popd is silent" silent
+
+# Text that only mentions git.
+for c in 'echo "git commit -m x"' "printf '%s' 'git push origin main'" 'git status # then git commit' 'git log --grep commit' \
+  'gh issue create --title "guard: git push origin main" --body "$(cat f)"' "grep -c 'git push' README.md" 'git log --oneline main..HEAD -- commit' \
+  "$(printf 'cat <<EOF\ngit commit -m x\nEOF')" "$(printf "gh pr create --body \"\$(cat <<'EOF'\nIt's (a git push origin main\nEOF\n)\"")"; do
+  g "$T/main" "$c" "only text: $c" silent
+done
+g "$T/feat" "$(printf "git commit -m \"\$(cat <<'EOF'\nfix: don't git push origin main\n\n- cd %s/main; git commit\nEOF\n)\" && git push -u origin HEAD" "$T")" "a here-document commit message is silent" silent
+g "$T/main" "$(printf "# don't\ngit commit -m 'x'")" "an apostrophe in a comment hides nothing" ask
+g "$T/feat" 'command -v git >/dev/null && git' "git without a subcommand is silent" silent
+
+flat='git push'; for ((i = 0; i < 120; i++)); do flat="echo \$(true); $flat"; done
+g "$T/feat" "$flat" "120 substitutions and a push on a branch is silent" silent
+# The reason names the command.
+in_dir "$T/main" hook guard-main-branch.sh "$(cmd 'git merge feat/x')"
+contains "guard: the reason names the command and branch" "$(jq -r .hookSpecificOutput.permissionDecisionReason <<<"$OUT")" "This git merge writes to main."
+# The input's cwd wins over the hook's own directory.
+in_dir "$T/feat" hook guard-main-branch.sh "$(jq -cn --arg d "$T/main" '{cwd: $d, tool_input: {command: "git commit -m x"}}')"
+check "guard: uses the input's cwd" "$(decision)" ask
+# Past the hook's 5 s timeout the command goes through, so git is asked once per repo, not once
+# per command, and a check that takes too long asks. The JSON is built from stdin: Linux caps one
+# argument at 128 KB.
+mkdir -p "$T/shim" "$T/slow"
+printf '#!/bin/sh\necho x >> "%s/lookups"\nexec "%s" "$@"\n' "$T" "$(command -v git)" > "$T/shim/git"
+printf '#!/bin/sh\nexec sleep 8\n' > "$T/slow/git"
+chmod +x "$T/shim/git" "$T/slow/git"
+long() { # long <name> <dir> <want>, the command on stdin
+  local json; json="$(jq -Rsc '{tool_input: {command: .}}')"; : > "$T/lookups"
+  in_dir "$2" hook guard-main-branch.sh "$json" PATH="$T/shim:$PATH"
+  check "guard: $1" "$(decision)" "$3"
+  n=$(wc -l < "$T/lookups"); check "guard: $1: 20 lookups or fewer ($((n)))" "$((n <= 20))" 1
+}
+mkdir -p "$T/feat/packages"; for ((i = 0; i < 300; i++)); do mkdir "$T/feat/packages/p$i"; done
+long "300 commits and pushes, then main" "$T/feat" ask < <(for ((i = 0; i < 300; i++)); do echo "git commit -m x$i && git push origin HEAD"; done; echo 'git push origin main')
+long "300 commits and pushes on a branch" "$T/feat" silent < <(for ((i = 0; i < 300; i++)); do echo "git commit -m x$i && git push origin HEAD"; done)
+long "300 merges, then main" "$T/feat" ask < <(for ((i = 0; i < 300; i++)); do echo "git merge x$i"; done; echo 'git push origin HEAD:main')
+long "200 folders of one repo, then main" "$T/feat" ask < <(for ((i = 0; i < 200; i++)); do echo "git -C packages/p$i commit -m x"; done; echo 'git push origin main')
+long "300 branches pushed, then main" "$T/feat" ask < <(for ((i = 0; i < 300; i++)); do echo "git push origin feat/b$i"; done; echo 'git push origin main')
+long "a 300 KB here-document" "$T/main" ask < <(echo "cat > f <<'EOF'"; for ((i = 0; i < 4000; i++)); do echo "- line $i: commit and push the \"git\" change (it's quoted) with \$vars and \`code\`"; done; echo EOF; echo 'git commit -m x')
+long "a run of cds" "$T/main" ask < <(for ((i = 0; i < 60; i++)); do echo "cd . && cd ./sub && cd .. && git -C sub status; true || cd sub"; done; echo 'git commit -m x')
+long "100 nested substitutions" "$T/main" ask < <(for ((i = 0; i < 100; i++)); do printf 'echo $('; done; printf 'git commit -m x'; for ((i = 0; i < 100; i++)); do printf ')'; done)
+s=$SECONDS; in_dir "$T/feat" hook guard-main-branch.sh "$(cmd 'git commit -m x')" PATH="$T/slow:$PATH"
+contains "guard: a check that takes too long asks" "$OUT" "Too long to check for main."
+check "guard: and asks inside the hook's timeout" "$((SECONDS - s <= 4))" 1
+
+# A reader that breaks off has checked nothing, so it asks. Without perl there's no guard.
+printf '#!/bin/sh\nexit 3\n' > "$T/slow/perl"; rm "$T/slow/git"; chmod +x "$T/slow/perl"
+in_dir "$T/feat" hook guard-main-branch.sh "$(cmd 'git commit -m x')" PATH="$T/slow:$PATH"
+contains "guard: a check that breaks off asks" "$OUT" "Couldn't check this command for main."
+printf '#!/bin/sh\nexit 127\n' > "$T/slow/perl"
+in_dir "$T/feat" hook guard-main-branch.sh "$(cmd 'git commit -m x')" PATH="$T/slow:$PATH"
+check "guard: without perl it's silent" "$RC:$(decision)" "0:silent"
 
 # ---- nudge-speckit ----
 # nudge_ctx: the additionalContext of the one PreToolUse JSON object in OUT (stdout and

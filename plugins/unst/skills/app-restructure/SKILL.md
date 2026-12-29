@@ -11,8 +11,8 @@ it unless the project gives a reason not to, and say so when you depart
 from it.
 
 What that work has proved: the review, the plan, Mike's agreement to it,
- the groundwork, the new frame (bar, settings pages, home page) shipped,
-and every phase's screens drawn and agreed. Not yet proved: the phases that
+the groundwork, the new frame (bar, settings pages, home page) shipped, and
+every phase's screens drawn and agreed. Not yet proved: the phases that
 redraw the pages themselves, and moving shared parts to the UI kit. Those
 parts of this skill are a plan, not a record.
 

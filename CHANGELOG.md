@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.1.14](https://github.com/unstable-studios/claude-plugins/compare/v0.1.13...v0.1.14) (2026-12-28)
+
+
+### Bug Fixes
+
+* **sweep:** email Mike only for what waits on him ([#66](https://github.com/unstable-studios/claude-plugins/issues/66)) ([385d077](https://github.com/unstable-studios/claude-plugins/commit/385d0771e9dc1533df1fb9b5069e35886eaf08c2))
+
+## [0.1.13](https://github.com/unstable-studios/claude-plugins/compare/v0.1.12...v0.1.13) (2026-12-25)
+
+
+### Features
+
+* **skills:** add the cnc-project skill ([#61](https://github.com/unstable-studios/claude-plugins/issues/61)) ([fe8ee9a](https://github.com/unstable-studios/claude-plugins/commit/fe8ee9aad02574fbc7fe13877076d2f751cf6c0f))
+
+
+### Bug Fixes
+
+* **hooks:** nudge when the spec-kit marker can't be created ([#64](https://github.com/unstable-studios/claude-plugins/issues/64)) ([9f44e42](https://github.com/unstable-studios/claude-plugins/commit/9f44e421cd279d885f98206c0dacc5452a666473))
+* **sweep:** read path-scoped rules and add commits instead of force-pushing ([#63](https://github.com/unstable-studios/claude-plugins/issues/63)) ([6ebc35e](https://github.com/unstable-studios/claude-plugins/commit/6ebc35ea35c6f3e04537a5e2c8971f3477826487))
+
+## [0.1.12](https://github.com/unstable-studios/claude-plugins/compare/v0.1.11...v0.1.12) (2026-12-23)
+
+
+### Features
+
+* **reviewer:** check that a new field appears wherever its siblings do ([#55](https://github.com/unstable-studios/claude-plugins/issues/55)) ([0377df1](https://github.com/unstable-studios/claude-plugins/commit/0377df15267f15a58be2cffa59353d594f33b396))
+* **skills:** add the pcb-project skill ([#54](https://github.com/unstable-studios/claude-plugins/issues/54)) ([ef7b300](https://github.com/unstable-studios/claude-plugins/commit/ef7b3007bcab6f1da7c08b8c3051b89e28c22015))
+
+
+### Documentation
+
+* **pcb-project:** describe make fab and release files ([#59](https://github.com/unstable-studios/claude-plugins/issues/59)) ([c90ed91](https://github.com/unstable-studios/claude-plugins/commit/c90ed914aa4fe85bb15956c23357024effa9c09f))
+
 ## [0.1.11](https://github.com/unstable-studios/claude-plugins/compare/v0.1.10...v0.1.11) (2026-12-09)
 
 

@@ -20,6 +20,7 @@ These apply in every project. A project's own CLAUDE.md takes precedence.
 
 - Fetch live docs for any API, spec or datasheet the work depends on; don't rely on recollection. Cite the URL.
 - No backwards compatibility: when renaming or replacing something, change every caller and delete the old one. No aliases, shims or re-exports.
+- A field, setting, enum value or variant added alongside others appears wherever they do, or the change says why not. Prefer one list that the rest derive from over parallel lists.
 - Fix build, lint and runtime warnings when they appear, including major-version bumps for deprecations.
 - Update every doc that mentions a changed thing (README, CLAUDE.md, runbooks) in the same change; skip docs for self-explanatory code.
 - Remote hosts: reuse one SSH connection (ControlMaster) and poll no faster than every 15–20 s; some hosts rate-limit port 22.
@@ -27,7 +28,8 @@ These apply in every project. A project's own CLAUDE.md takes precedence.
 - Give a subagent the narrowest agent that can do the job: an `unst:` agent (it starts with only its own tools, about 10k tokens) over `general-purpose` (every tool and MCP server, about 90k) or `Explore` (about 70k). Use `general-purpose` when the work needs MCP tools, WebFetch or another tool the `unst:` agent lacks.
 - Plan multi-step work as GitHub issues (one per step, a milestone per phase); PRs say `Closes #N`.
 - Give each issue you file in an `unstable-studios` repo one priority label (`priority: urgent`, `high`, `medium` or `low`); the org board's Priority field follows it. Not in repos with the `client-work` topic or outside the org, and skip it if the repo doesn't have the labels yet.
-- Anything that waits on Mike in an `unstable-studios` repo without the `client-work` topic gets, as soon as it's known, a label and one comment (on the issue; for a PR, its linked issue) saying exactly what to do: `needs-action` for what he does outside GitHub (a `- [ ]` checklist of exact names and values, never secret values), `needs-input` for what he answers or decides. Push-notify only when it blocks the session's own work. A session that settles one itself removes the label. Missing label: create `needs-action` (color `5319E7`, description "Waiting on Mike to do something outside GitHub"), `needs-input` with echo-core's color and description. Unless your brief hands this to an orchestrator, which then does all of it.
+- Anything that waits on Mike in an `unstable-studios` repo without the `client-work` topic gets, as soon as it's known, a label and one comment (on the issue; for a PR, its linked issue) with `@mkhnsn` alone on its first line, then exactly what to do: `needs-action` for what he does outside GitHub (a `- [ ]` checklist of exact names and values, never secret values), `needs-input` for what he answers or decides. Push-notify only when it blocks the session's own work. A session that settles one itself removes the label. Missing label: create `needs-action` (color `5319E7`, description "Waiting on Mike to do something outside GitHub"), `needs-input` with echo-core's color and description. Unless your brief hands this to an orchestrator, which then does all of it.
+- Don't @mention Mike anywhere else, assign him or request his review. Each one, that first mention included, subscribes him to the thread and emails him every later update, so once an issue mentions him, put progress on the PR instead.
 
 ## Git and PRs
 

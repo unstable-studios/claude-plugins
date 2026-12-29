@@ -26,12 +26,20 @@ Design: mkhnsn/dotfiles#192 (decisions comment).
   `name`, `description`, `tools` (and `model` if needed) in agent frontmatter.
 - Hook commands use exec form (`"command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/..."]`).
   Advisory hooks exit 0 and stay silent when `CI` is set.
+- `skills/pcb-project` holds judgment only; the files and `make` targets live in the
+  `pcb-gen` template, where CI tests them. Name only targets that exist on its `main`, and
+  update the skill when one changes. The older board repos are described, never named.
+- `skills/cnc-project` holds judgment plus `scripts/usb-copy.sh`. Posts, bits and the Masso tool
+  table live in `vectric-config`; the earlier project repo is described, never named.
+- `skills/app-restructure` holds judgment only: how to review and rearrange an app that grew
+  one feature at a time. The first app it was done on is described, never named. Its header
+  says which parts are proved and which are still a plan; update that as the work finishes.
 - `plugin.json` `version` pins installs; release-please bumps it (`extra-files`). Don't edit
   it by hand.
 
 ## Tests
 
-- `bash tests/run.sh`: shell tests for `scripts/`, `hooks/hooks.json` and `.mcp.json`.
+- `bash tests/run.sh`: shell tests for `scripts/`, the skills' scripts, `hooks/hooks.json` and `.mcp.json`.
 - `claude plugin validate .` and `claude plugin validate ./plugins/unst`: static, no
   credentials.
 - Test suites run on a build host (echo-turbine), not the laptop; static checks

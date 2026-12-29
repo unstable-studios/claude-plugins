@@ -119,9 +119,13 @@ The first app is the repo under `~/src/github.com/unstable-studios` whose
 name ends in `-apple`; its web project is the repo of the same name without
 the suffix. If there is none or more than one, ask Mike.
 
-- The app repo's README and CLAUDE.md are the fullest statement of how it
-  works. Read them before copying anything.
-- The web repo's `infra/` has the native Auth0 application, and its README
-  and CLAUDE.md describe the sync and account-deletion rules the app
-  relies on.
+- The app repo's README, CLAUDE.md and `.claude/rules/` are the fullest
+  statement of how it works. Read them before copying anything.
+- The web repo's `infra/` has the native Auth0 application, and its README,
+  CLAUDE.md and `.claude/rules/` describe the sync and account-deletion rules
+  the app relies on.
+
+In either repo, read the rules that cover what you're working on, not the
+whole folder: those whose `paths:` match the files, and those
+`grep -l 'MODULE' .claude/rules/*.md` finds for a module's name.
 

@@ -53,7 +53,7 @@ asks.
    schema or format changes. Fix real findings, test a
    specific claim before dismissing it, re-review until clear. Record the outcome and the
    reviewed head SHA in a PR comment. Two PRs that touch the same files are reviewed one after
-   the other: review and merge the first, rebase the second, then review it at its new head.
+   the other: review and merge the first, merge main into the second (a stack rebases instead), then review it at its new head.
 4. **Merge gate.** Merge only when review is clear on the current head and every check passed:
    - After a push, wait for checks to register (`gh pr checks <n> -R <owner>/<repo> --json name` non-empty; poll
      every 20 s, up to 5 min). "No checks" is never green.
@@ -182,10 +182,11 @@ asks.
    prompt and denial (time, agent, command shape, answer, scope idea) as it happens, in `permissions.md` in the scratchpad next to the run log;
    subagents can't see the prompts they trigger, so ask the agent what it ran. Record a
    command's shape with any secret value redacted, never the value.
-8. **Issue hygiene as you go.** Assign issues the way the repo already does (check
-   `gh issue list -R <owner>/<repo> --json number,assignees`; `gh issue edit <n> -R <owner>/<repo> --add-assignee @me` for issues you take), apply
-   existing labels (`gh label list -R <owner>/<repo>`), set milestones per phase, comment progress and link the
-   PR, and edit the issue body when scope changes. Close a duplicate only if the user opened it
+8. **Issue hygiene as you go.** Never assign an issue or PR to the user, request their
+   review, or @mention them outside rule 9: each one emails them every later comment and state
+   change. The "work started" comment claims an issue. Once an issue mentions them, post
+   only that claim there and put progress on the PR. Apply existing labels (`gh label list -R <owner>/<repo>`), set
+   milestones per phase, comment progress and link the PR, and edit the issue body when scope changes. Close a duplicate only if the user opened it
    or this run did; otherwise comment the link and list it in Checkpoint B's "Not waiting on you" line. Every issue the
    run files (from notes or mid-run) and every issue a worker takes that has none, in an
    `unstable-studios` repo without the `client-work` topic (the board's repos; see
@@ -209,7 +210,8 @@ asks.
    - Issues only: the tracker queues a run from a comment on an open labeled issue, never on a
      PR. Both kinds for a held PR go on its linked issue (or a new one), and that issue gets the
      label; the PR gets a comment linking to it. A held item with no issue gets one.
-   - Comment once, what the user needs to do or decide. In an `unstable-studios` repo it posts
+   - Comment once: `@mkhnsn` alone on the first line (the mention is what emails the user), then
+     what the user needs to do or decide. In an `unstable-studios` repo it posts
      as the Claude Sessions bot, which the tracker ignores, so it isn't taken for the user's
      answer even on an item that already has the label. For `needs-action`, the comment is a
      `- [ ]` checklist of exact names and values to set, never secret values. Then `gh issue edit <n> -R <owner>/<repo>
@@ -230,14 +232,15 @@ asks.
 - Per repo: working tree clean, on main, `git pull --ff-only`. Dirty tree → don't touch it, note it.
 - `gh auth status`; `gh stack --help` answers (it needs Git 2.36 or later) (else `gh extension install github/gh-stack`); Rabbithole tools reachable (`mcp__rabbithole__list_tags`); SSH to
   echo-turbine and echo-macaroni answers.
-- Read each repo's CLAUDE.md, CONTRIBUTING, `release-please-config.json`, and recent merged PRs
+- Read each repo's CLAUDE.md (and list its `.claude/rules/`, if any), CONTRIBUTING, `release-please-config.json`, and recent merged PRs
   to learn its conventions, merge method and label set.
 - Read `~/src/blockers.md` and relevant memories for these repos.
 
 ## Phase 1 — Inventory
 
 For each repo, in parallel (Explore subagents are fine):
-- Open issues with labels, milestones, assignees, linked PRs.
+- Open issues with labels, milestones, assignees, linked PRs, and any "work started" comment
+  (another session's claim).
 - Open PRs: mine, others', release-please, their CI and review state. Unfinished PRs of mine come
   first in the plan.
 - Default-branch CI state. A red main is the first task.
@@ -260,7 +263,9 @@ Draft only; nothing is filed until Checkpoint A.
 Per repo: ordered batches of issues (drafts included), which stack, size estimate, worker model,
 what needs a running app or device, and what an agent can't do (hardware hand work, accounts,
 purchases, App Store Connect, production deploys, infra applies). Skip issues labeled for
-design/discussion or assigned to someone else unless asked. An issue with empty acceptance
+design/discussion, assigned to someone else, or claimed by another session (a "work started"
+comment, or a push to its branch or PR, from the last day) unless asked. An older unfinished PR of
+mine is finished first (Phase 1), not skipped. An issue with empty acceptance
 criteria or an open product, design or safety question isn't planned as work: its question goes
 into Checkpoint A. UI, sync, account and billing batches get an `opus` worker; their brief lists
 the repo's known pitfalls (from recent review comments) up front.

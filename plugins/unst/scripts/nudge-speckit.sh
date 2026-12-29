@@ -28,7 +28,10 @@ nudge() {
     mkdir -m 700 "$dir" 2>/dev/null || true
     if [[ -d "$dir" && ! -L "$dir" && -O "$dir" ]]; then
       # The marker is created only if it isn't there yet; if it is, this nudge went out already.
-      ( set -C; : > "$dir/$key.$1" ) 2>/dev/null || return 0
+      # Any other create failure (disk full, unwritable folder) nudges.
+      if ! ( set -C; : > "$dir/$key.$1" ) 2>/dev/null; then
+        [[ ! -e "$dir/$key.$1" ]] || return 0
+      fi
       find "$dir" -type f -mtime +7 -exec rm -f {} + 2>/dev/null || true
     fi
   fi
@@ -36,9 +39,9 @@ nudge() {
 }
 
 input=$(cat)
-session=$(echo "$input" | jq -r '.session_id // ""')
-agent=$(echo "$input" | jq -r '.agent_id // ""')
-tool=$(echo "$input" | jq -r '.tool_name // ""')
+session=$(echo "$input" | jq -r '.session_id // ""' 2>/dev/null) || exit 0
+agent=$(echo "$input" | jq -r '.agent_id // ""' 2>/dev/null) || exit 0
+tool=$(echo "$input" | jq -r '.tool_name // ""' 2>/dev/null) || exit 0
 
 # Only act on code-modifying tools
 case "$tool" in
@@ -47,7 +50,7 @@ case "$tool" in
 esac
 
 # Get the file path being edited/written
-file_path=$(echo "$input" | jq -r '.tool_input.file_path // .tool_input.path // ""')
+file_path=$(echo "$input" | jq -r '.tool_input.file_path // .tool_input.path // ""' 2>/dev/null) || exit 0
 [[ -n "$file_path" ]] || exit 0
 
 # Find the git root for this file

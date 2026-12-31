@@ -72,27 +72,32 @@ another."
 
 ## Dimmed controls
 
-Dim a control only when something the person can do in view turns it back
-on. Where pressing can answer instead (a form's button, a command that can
-refuse), leave it on and say what is needed when it is pressed, as an
-error beside the thing.
+A dimmed control can't run until the person changes something on the same
+screen. A button that is busy with its own action is not one. It shows
+progress, not a reason.
 
-One reason for each dimmed control, about that control:
-`[What is in the way]. [What to do].` The instruction alone when it says
-both: "Select two or more items.", "Unlock the layer to move it."
+Dim only when that change exists and is plain to see. Otherwise leave the
+control on and say what is needed when it is pressed, as an error beside
+the thing. Never dim a form's submit button.
+
+Each dimmed control says what turns it back on, about that control alone:
+"Select two or more items.", "Unlock the layer to move it." Say what is
+in the way first only when the instruction doesn't show it: "The pockets
+are wider than the bin. Make the bin wider or the pockets narrower."
 
 Where it goes:
 
-- A control with room beside it (a switch, a field, a button on its own
-  line): one help line beside it.
+- A control on its own row, such as a switch, a field or a single button:
+  one help line beside it.
 - One of a row of icon buttons, a toolbar or a rail: on the control, after
-  its name, shown when it is pointed at or has the keyboard, and read as
-  its description. The control stays reachable by keyboard.
+  its name. It shows when the control is pointed at, has the keyboard or
+  is pressed, and it is read as the control's description. The control
+  stays reachable by keyboard.
 - A menu item: a line under the item.
 
-Not: a paragraph that collects the reasons of several controls; one
-sentence repeated for two controls; a reason with nothing to say which
-control it is about; several lines about a command nobody reached for.
+Not: a paragraph that collects the reasons of several controls, one
+sentence repeated for two controls, a reason that doesn't say which
+control it is about, several lines about a command nobody reached for.
 
 ## Toggles for detail
 

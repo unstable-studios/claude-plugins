@@ -65,7 +65,7 @@ one paragraph.
 
 | Before | After |
 | ------ | ----- |
-| The pockets don’t fit side by side inside the bin’s walls. Make the bin bigger or the pockets smaller. The pockets don’t fit one above another inside the bin’s walls. Make the bin bigger or the pockets smaller. | Nothing under the row. On the dimmed button, when it is pointed at or has the keyboard: Distribute horizontally · The pockets are wider than the bin. Make the bin wider or the pockets narrower. *Note: one reason on each button, about that button.* |
+| The pockets don't fit side by side inside the bin's walls. Make the bin bigger or the pockets smaller. The pockets don't fit one above another inside the bin's walls. Make the bin bigger or the pockets smaller. | Nothing under the row. On the dimmed button, when it is pointed at or has the keyboard: Distribute horizontally · The pockets are wider than the bin. Make the bin wider or the pockets narrower. *Note: one reason on each button, about that button.* |
 
 ## Edge cases up front
 

@@ -70,6 +70,30 @@ State first, then the consequence or the action, if there is one:
 "Makerspace has reached its limit of 20 libraries. Delete one to add
 another."
 
+## Dimmed controls
+
+Dim a control only when something the person can do in view turns it back
+on. Where pressing can answer instead (a form's button, a command that can
+refuse), leave it on and say what is needed when it is pressed, as an
+error beside the thing.
+
+One reason for each dimmed control, about that control:
+`[What is in the way]. [What to do].` The instruction alone when it says
+both: "Select two or more items.", "Unlock the layer to move it."
+
+Where it goes:
+
+- A control with room beside it (a switch, a field, a button on its own
+  line): one help line beside it.
+- One of a row of icon buttons, a toolbar or a rail: on the control, after
+  its name, shown when it is pointed at or has the keyboard, and read as
+  its description. The control stays reachable by keyboard.
+- A menu item: a line under the item.
+
+Not: a paragraph that collects the reasons of several controls; one
+sentence repeated for two controls; a reason with nothing to say which
+control it is about; several lines about a command nobody reached for.
+
 ## Toggles for detail
 
 Name what's inside: "What's shared", "How this works", "Options". Not

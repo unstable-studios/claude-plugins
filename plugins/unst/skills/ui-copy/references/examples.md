@@ -57,6 +57,16 @@ profiles for PrusaSlicer), where the guide started.
 | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | This test is meant to come later: do Filament diameter first. You can still record it, but its result rests on settings that aren't calibrated yet. | Do ⟨Filament diameter⟩ first. Results recorded now may be inaccurate. |
 
+## Explains dimmed controls in a paragraph
+
+From a bin's properties in a layout app: a row of icon buttons, two of
+them dimmed, and under the row every dimmed button's reason joined into
+one paragraph.
+
+| Before | After |
+| ------ | ----- |
+| The pockets don’t fit side by side inside the bin’s walls. Make the bin bigger or the pockets smaller. The pockets don’t fit one above another inside the bin’s walls. Make the bin bigger or the pockets smaller. | Nothing under the row. On the dimmed button, when it is pointed at or has the keyboard: Distribute horizontally · The pockets are wider than the bin. Make the bin wider or the pockets narrower. *Note: one reason on each button, about that button.* |
+
 ## Edge cases up front
 
 | Before                                                                                                                                                                                                                                         | After                                                                                                                         |

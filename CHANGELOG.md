@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.16](https://github.com/unstable-studios/claude-plugins/compare/v0.1.15...v0.1.16) (2026-12-31)
+
+
+### Features
+
+* **skills:** say where a dimmed control's reason goes ([#70](https://github.com/unstable-studios/claude-plugins/issues/70)) ([4a68cca](https://github.com/unstable-studios/claude-plugins/commit/4a68ccad5fa8ba465540ae11537724ee762fb90c))
+
 ## [0.1.15](https://github.com/unstable-studios/claude-plugins/compare/v0.1.14...v0.1.15) (2026-12-29)
 
 

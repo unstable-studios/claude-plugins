@@ -118,13 +118,14 @@ removed them.
 
 ## Where longer text goes
 
-| Need                    | Put it                                         |
-| ----------------------- | ---------------------------------------------- |
-| What a control does     | Its label, and the result when it happens      |
-| Why, or how it works    | A "How this works" toggle, or the docs         |
-| What happens on failure | The error, beside the failed thing             |
-| A one-off warning       | A notice on the affected item                  |
-| Reference material      | A dialog or the docs                           |
+| Need                                | Put it                                    |
+| ----------------------------------- | ----------------------------------------- |
+| What a control does                 | Its label, and the result when it happens |
+| Why, or how it works                | A "How this works" toggle, or the docs    |
+| What happens on failure             | The error, beside the failed thing        |
+| A one-off warning                   | A notice on the affected item             |
+| What turns a dimmed control back on | On or beside that control, one for each   |
+| Reference material                  | A dialog or the docs                      |
 
 ## Checking copy
 
@@ -136,13 +137,16 @@ For each string:
 - Does it fit at the narrowest width with no ellipsis?
 - Does it break rules 2–4 (articles, pronouns, niceties)?
 - Does a button open a form or confirmation? It ends in "…".
+- Does a paragraph say why controls are dimmed? Each control says what
+  turns it back on, on or beside itself (`references/patterns.md`,
+  Dimmed controls).
 - Is it still true in every case the code allows?
 
 ## References
 
 - `references/examples.md`: before and after rewrites, by pattern.
 - `references/patterns.md`: templates for errors, confirmations, empty
-  states, toasts, notices and limits.
+  states, toasts, notices, limits and dimmed controls.
 - `references/sources.md`: the guides behind these rules, with URLs.
 
 ## Extending

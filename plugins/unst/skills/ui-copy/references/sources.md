@@ -20,6 +20,9 @@ Load this when a rule is questioned or needs extending.
 | GitHub Primer, Content: https://primer.style/guides/content | Imperative verb labels ("Save preferences"); no "Sorry"/"Oops"; no humor; no exclamation marks; no semicolons; no "just" or "easy"; "Enter a name", not "Field required"; feedback uses the trigger's terms ("Issue transfer in progress") |
 | GitHub Primer, Empty states: https://primer.style/product/ui-patterns/empty-states/ | Title states the purpose; brief secondary text; error states summarize and point to a fix |
 | GitHub Primer, Messaging: https://primer.style/product/ui-patterns/notification-messaging/ | Skip success messages the UI already shows; place messages near the action |
+| GitHub Primer, Links and buttons: https://primer.style/accessibility/design-guidance/links-and-buttons/ | Disable a button only when an obvious, immediate action turns it back on; say why beside it; keep it focusable (`aria-disabled`) so its state is announced; never disable a form's submit button |
+| GitHub Primer, Tooltip accessibility: https://primer.style/product/components/tooltip/accessibility/ | No tooltip on a control that can't take the keyboard; one that must have a tooltip uses `aria-disabled` and stays focusable |
+| Atlassian, Button usage: https://atlassian.design/components/button/usage | Avoid disabling buttons, above all in forms: keep them pressable and explain with validation and errors |
 | Stripe Apps, Empty state: https://docs.stripe.com/stripe-apps/patterns/empty-state | "No customers" with "Add customer", not "Get started"; filtered-empty copy with "Clear filters"; descriptions under 14 words |
 | Stripe Apps, Communicating state: https://docs.stripe.com/stripe-apps/patterns/communicating-state | Toasts fewer than four words and at most 30 characters ("Changes saved") |
 | Stripe Dashboard: https://docs.stripe.com/refunds, https://docs.stripe.com/invoicing/dashboard | Shipped labels: "Refund payment", "Cancel refund", "Duplicate invoice", "Add one-time item", "Review invoice" |
@@ -30,3 +33,9 @@ friendly, conversational voice, and Atlassian prefers "we" over "you" in
 errors. This guide takes the terser line shared by Apple, Material,
 Shopify's everyday-task guidance and Stripe's shipped UI: no "we", and no
 pronoun where none is needed.
+
+On dimmed controls, Primer asks for the reason as text beside the control.
+This guide does that where there is room for one line, and puts the
+reason on the control itself in a row of icon buttons, where a line each
+doesn't fit. That is only allowed, by Primer's tooltip page too, when the
+dimmed control still takes the keyboard.

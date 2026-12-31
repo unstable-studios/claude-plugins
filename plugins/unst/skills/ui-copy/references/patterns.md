@@ -70,6 +70,35 @@ State first, then the consequence or the action, if there is one:
 "Makerspace has reached its limit of 20 libraries. Delete one to add
 another."
 
+## Dimmed controls
+
+A dimmed control can't run until the person changes something on the same
+screen. A button that is busy with its own action is not one. It shows
+progress, not a reason.
+
+Dim only when that change exists and is plain to see. Otherwise leave the
+control on and say what is needed when it is pressed, as an error beside
+the thing. Never dim a form's submit button.
+
+Each dimmed control says what turns it back on, about that control alone:
+"Select two or more items.", "Unlock the layer to move it." Say what is
+in the way first only when the instruction doesn't show it: "The pockets
+are wider than the bin. Make the bin wider or the pockets narrower."
+
+Where it goes:
+
+- A control on its own row, such as a switch, a field or a single button:
+  one help line beside it.
+- One of a row of icon buttons, a toolbar or a rail: on the control, after
+  its name. It shows when the control is pointed at, has the keyboard or
+  is pressed, and it is read as the control's description. The control
+  stays reachable by keyboard.
+- A menu item: a line under the item.
+
+Not: a paragraph that collects the reasons of several controls, one
+sentence repeated for two controls, a reason that doesn't say which
+control it is about, several lines about a command nobody reached for.
+
 ## Toggles for detail
 
 Name what's inside: "What's shared", "How this works", "Options". Not
